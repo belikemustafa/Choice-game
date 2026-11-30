@@ -36,12 +36,27 @@
     '🏔️','🏝️','🌌','🎯','💡','🔮','📸','🌊',
   ];
 
+  const THEMES = [
+    { id: 'default-dark', label: 'Default Dark', bg: '#08090c', accent: '#dfc077' },
+    { id: 'legacy-dark', label: 'Legacy Dark', bg: '#0d0e12', accent: '#e0b34c' },
+    { id: 'catppuccin', label: 'Catppuccin', bg: '#1e1e2e', accent: '#cba6f7' },
+    { id: 'dracula', label: 'Dracula', bg: '#282a36', accent: '#bd93f9' },
+    { id: 'everforest', label: 'Everforest', bg: '#272e33', accent: '#a7c080' },
+    { id: 'gruvbox-material', label: 'Gruvbox Material', bg: '#1d2021', accent: '#d8a657' },
+    { id: 'monokai', label: 'Monokai', bg: '#272822', accent: '#e6db74' },
+    { id: 'nord', label: 'Nord', bg: '#2e3440', accent: '#88c0d0' },
+    { id: 'one-dark-pro', label: 'One Dark Pro', bg: '#282c34', accent: '#61afef' },
+    { id: 'tokyo-night', label: 'Tokyo Night', bg: '#1a1b26', accent: '#7aa2f7' },
+    { id: 'solarized-dark', label: 'Solarized Dark', bg: '#002b36', accent: '#b58900' },
+    { id: 'vesper', label: 'Vesper', bg: '#101010', accent: '#ffc799' },
+  ];
+
   const GAME_MODES = [
     {
-      id: 'simple10',
-      label: '10-Round Choice',
-      short: '10-Round',
-      desc: 'Quick solo 10-round bracket. Winner stays on until one champion remains.',
+      id: 'multi',
+      label: 'Multi Choice',
+      short: 'Multi Choice',
+      desc: 'Classic solo bracket across 10, 20, 30, 40, or 50 choices. Winner stays on until one champion remains.',
     },
     {
       id: 'personality40',
@@ -502,14 +517,20 @@
   }
 
   // =========================================================================
-  // 3. ARTWORK ENGINE (TMDB MOVIES / TV / ACTORS + POKEAPI + WIKIPEDIA)
+  // 3. HD ARTWORK ENGINE (TMDB w780/h632 + POKEAPI + WIKI HD + COMMONS + OBSERVER)
   // =========================================================================
   const TMDB_API_KEY = '1114624ba1ff059194414aa9b0dcf9dd';
-  const TMDB_IMG_BASE = 'https://image.tmdb.org/t/p/w500';
+  const TMDB_POSTER_HD = 'https://image.tmdb.org/t/p/w780';
+  const TMDB_PROFILE_HD = 'https://image.tmdb.org/t/p/h632';
   const mediaCache = new Map();
   const mediaPending = new Map();
+  const choiceRegistry = new Map();
   const fetchQueue = [];
   let activeFetches = 0;
+
+  function registerChoice(choice) {
+    if (choice && choice.id) choiceRegistry.set(choice.id, choice);
+  }
 
   function enqueueMediaFetch(task) {
     return new Promise((resolve) => {
@@ -519,7 +540,7 @@
   }
 
   function drainMediaQueue() {
-    while (activeFetches < 5 && fetchQueue.length > 0) {
+    while (activeFetches < 4 && fetchQueue.length > 0) {
       const next = fetchQueue.shift();
       activeFetches += 1;
       next.task()
@@ -529,6 +550,52 @@
     }
   }
 
+  function isRasterImageUrl(url) {
+    if (!url) return false;
+    return !/\.(svg|ogv|webm|pdf|tif|tiff)(\?|$)/i.test(url);
+  }
+
+  function pickBestWikiImage(data) {
+    const orig = data?.originalimage;
+    const thumb = data?.thumbnail;
+    const origOk = !!(orig?.source && isRasterImageUrl(orig.source));
+    const thumbOk = !!(thumb?.source && isRasterImageUrl(thumb.source));
+
+    if (origOk && (!orig.width || orig.width <= 2000)) {
+      return {
+        url: orig.source,
+        fallbackUrl: thumbOk && thumb.source !== orig.source ? thumb.source : null,
+      };
+    }
+    if (thumbOk) {
+      // Wikimedia enforces standard thumbnail width buckets (330, 500, 960, 1280, 1920...)
+      const upgraded = /\/\d+px-/.test(thumb.source)
+        ? thumb.source.replace(/\/\d+px-/, '/960px-')
+        : thumb.source;
+      return {
+        url: upgraded,
+        fallbackUrl: upgraded !== thumb.source ? thumb.source : (origOk ? orig.source : null),
+      };
+    }
+    if (origOk) {
+      return { url: orig.source, fallbackUrl: null };
+    }
+    return null;
+  }
+
+  function buildSearchHint(choice) {
+    const clean = choice.name.replace(/\s*\([^)]*\)$/, '').trim();
+    if (choice.mediaType === 'tmdb-movie') return `${clean} ${choice.year || ''} film`.trim();
+    if (choice.mediaType === 'tmdb-person') return `${clean} actor`;
+    if (choice.mediaType === 'tmdb-tv') {
+      const isAnime = (choice.id || '').startsWith('anime') || (choice.id || '').startsWith('an-');
+      return isAnime ? `${clean} anime` : `${clean} TV series`;
+    }
+    if ((choice.id || '').startsWith('comfort-foods') || (choice.id || '').startsWith('f-')) return `${clean} dish food`;
+    if ((choice.id || '').startsWith('video-games') || (choice.id || '').startsWith('vg-')) return `${clean} video game`;
+    return clean;
+  }
+
   async function fetchTmdbMedia(choice) {
     try {
       const cleanQuery = choice.name.replace(/\s*\([^)]*\)$/, '').trim();
@@ -536,8 +603,13 @@
         const res = await fetch(`https://api.themoviedb.org/3/search/person?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}`);
         const data = res.ok ? await res.json() : null;
         const hit = data?.results?.find((r) => r.profile_path) || data?.results?.[0];
-        if (hit?.profile_path) return { url: `${TMDB_IMG_BASE}${hit.profile_path}` };
-        return { url: null };
+        if (hit?.profile_path) {
+          return {
+            url: `${TMDB_PROFILE_HD}${hit.profile_path}`,
+            fallbackUrl: `https://image.tmdb.org/t/p/w500${hit.profile_path}`,
+          };
+        }
+        return { url: null, fallbackUrl: null };
       }
 
       const isMovie = choice.mediaType === 'tmdb-movie';
@@ -547,55 +619,114 @@
         : '';
       let res = await fetch(`https://api.themoviedb.org/3/search/${endpoint}?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}${yearParam}`);
       let data = res.ok ? await res.json() : null;
-      let hit = data?.results?.find((r) => r.poster_path) || data?.results?.[0];
+      let hit = data?.results?.find((r) => r.poster_path) || data?.results?.find((r) => r.backdrop_path) || data?.results?.[0];
       if (!hit && yearParam) {
         res = await fetch(`https://api.themoviedb.org/3/search/${endpoint}?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}`);
         data = res.ok ? await res.json() : null;
-        hit = data?.results?.find((r) => r.poster_path) || data?.results?.[0];
+        hit = data?.results?.find((r) => r.poster_path) || data?.results?.find((r) => r.backdrop_path) || data?.results?.[0];
       }
-      if (hit?.poster_path) return { url: `${TMDB_IMG_BASE}${hit.poster_path}` };
+      if (hit?.poster_path) {
+        return {
+          url: `${TMDB_POSTER_HD}${hit.poster_path}`,
+          fallbackUrl: `https://image.tmdb.org/t/p/w500${hit.poster_path}`,
+        };
+      }
+      if (hit?.backdrop_path) {
+        return {
+          url: `${TMDB_POSTER_HD}${hit.backdrop_path}`,
+          fallbackUrl: `https://image.tmdb.org/t/p/w500${hit.backdrop_path}`,
+        };
+      }
     } catch (_) {}
-    return { url: null };
+    return { url: null, fallbackUrl: null };
   }
 
-  async function fetchWikiMedia(choice) {
+  async function fetchWikiSummaryMedia(choice) {
     const slug = choice.wikiSlug || encodeURIComponent(choice.name.replace(/\s+/g, '_'));
     try {
       const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`, { headers: { Accept: 'application/json' } });
-      if (!res.ok) return { url: null };
+      if (!res.ok) return { url: null, fallbackUrl: null };
       const data = await res.json();
-      const raw = data?.thumbnail?.source || data?.originalimage?.source || null;
-      return { url: raw ? raw.replace(/\/\d+px-/, '/640px-') : null };
+      const picked = pickBestWikiImage(data);
+      return picked || { url: null, fallbackUrl: null };
     } catch (_) {
-      return { url: null };
+      return { url: null, fallbackUrl: null };
     }
   }
 
+  async function fetchWikiSearchImage(choice) {
+    try {
+      const q = buildSearchHint(choice);
+      const url = `https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=4&prop=pageimages&piprop=original|thumbnail&pithumbsize=960&format=json&origin=*`;
+      const res = await fetch(url);
+      if (!res.ok) return { url: null, fallbackUrl: null };
+      const data = await res.json();
+      const pages = Object.values(data?.query?.pages || {}).sort((a, b) => (a.index || 99) - (b.index || 99));
+      for (const page of pages) {
+        const best = pickBestWikiImage({ originalimage: page.original, thumbnail: page.thumbnail });
+        if (best?.url) return best;
+      }
+    } catch (_) {}
+    return { url: null, fallbackUrl: null };
+  }
+
+  async function fetchCommonsPhoto(choice) {
+    const clean = choice.name.replace(/\s*\([^)]*\)$/, '').trim();
+    const queries = [clean];
+    const parts = clean.split(/[\s&·-]+/).filter((w) => w.length > 2);
+    if (parts.length > 2) queries.push(parts.slice(-2).join(' '));
+
+    for (const q of queries) {
+      try {
+        const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q)}&gsrlimit=6&prop=imageinfo&iiprop=url|mime&iiurlwidth=960&format=json&origin=*`;
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const data = await res.json();
+        const pages = Object.values(data?.query?.pages || {}).sort((a, b) => (a.index || 99) - (b.index || 99));
+        for (const page of pages) {
+          const info = page?.imageinfo?.[0];
+          if (!info || !/^image\/(jpeg|png|webp)$/i.test(info.mime || '')) continue;
+          const candidate = info.thumburl || info.url;
+          if (candidate && isRasterImageUrl(candidate)) {
+            const fb = info.thumburl && info.url && info.url !== info.thumburl && isRasterImageUrl(info.url) ? info.url : null;
+            return { url: candidate, fallbackUrl: fb };
+          }
+        }
+      } catch (_) {}
+    }
+    return { url: null, fallbackUrl: null };
+  }
+
   function resolveMediaForChoice(choice) {
-    if (!choice) return Promise.resolve({ url: null });
-    if (choice.img) return Promise.resolve({ url: choice.img });
+    if (!choice) return Promise.resolve({ url: null, fallbackUrl: null });
+    registerChoice(choice);
+    if (choice.img) return Promise.resolve({ url: choice.img, fallbackUrl: null });
     if (mediaCache.has(choice.id)) return Promise.resolve(mediaCache.get(choice.id));
     if (mediaPending.has(choice.id)) return mediaPending.get(choice.id);
 
     if (choice.mediaType === 'pokemon' && choice.year) {
       const dexNum = String(choice.year).replace(/[^0-9]/g, '');
       if (dexNum) {
-        const res = { url: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${dexNum}.png` };
+        const res = {
+          url: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/${dexNum}.png`,
+          fallbackUrl: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/${dexNum}.png`,
+        };
         mediaCache.set(choice.id, res);
         return Promise.resolve(res);
       }
     }
 
     const p = enqueueMediaFetch(async () => {
-      let result = { url: null };
+      let result = { url: null, fallbackUrl: null };
       if (choice.mediaType === 'tmdb-movie' || choice.mediaType === 'tmdb-tv' || choice.mediaType === 'tmdb-person') {
         result = await fetchTmdbMedia(choice);
-        if (!result.url) {
-          const fb = await fetchWikiMedia(choice);
-          if (fb.url) result.url = fb.url;
-        }
+        if (!result.url) result = await fetchWikiSummaryMedia(choice);
+        if (!result.url) result = await fetchWikiSearchImage(choice);
+        if (!result.url) result = await fetchCommonsPhoto(choice);
       } else {
-        result = await fetchWikiMedia(choice);
+        result = await fetchWikiSummaryMedia(choice);
+        if (!result.url) result = await fetchWikiSearchImage(choice);
+        if (!result.url) result = await fetchCommonsPhoto(choice);
       }
       mediaCache.set(choice.id, result);
       return result;
@@ -606,31 +737,72 @@
   }
 
   function hydrateArtworkForChoice(choice) {
-    if (!choice || choice.img) return;
+    if (!choice) return;
+    registerChoice(choice);
+    if (choice.img) return;
     const cached = mediaCache.get(choice.id);
     if (cached) {
-      if (cached.url) injectImageIntoChoiceSlots(choice.id, cached.url);
+      if (cached.url) injectImageIntoChoiceSlots(choice.id, cached.url, cached.fallbackUrl);
       return;
     }
     resolveMediaForChoice(choice).then((res) => {
-      if (res?.url) injectImageIntoChoiceSlots(choice.id, res.url);
+      if (res?.url) injectImageIntoChoiceSlots(choice.id, res.url, res.fallbackUrl);
     });
   }
 
-  function injectImageIntoChoiceSlots(choiceId, imgUrl) {
+  function injectImageIntoChoiceSlots(choiceId, imgUrl, fallbackUrl = null) {
     document.querySelectorAll(`[data-art-id="${CSS.escape(choiceId)}"]`).forEach((slot) => {
       if (slot.querySelector('img')) return;
       const img = document.createElement('img');
-      img.src = imgUrl;
       img.alt = '';
-      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.loading = slot.classList.contains('card-art') ? 'eager' : 'lazy';
       if (slot.dataset.artFit === 'pokemon') img.classList.add('pokemon-fit');
-      img.onload = () => {
+      let triedFallback = false;
+      const markLoaded = () => {
         img.classList.add('loaded');
         slot.classList.add('has-img');
       };
-      img.onerror = () => img.remove();
+      img.onload = markLoaded;
+      img.onerror = () => {
+        if (!triedFallback && fallbackUrl && img.src !== fallbackUrl) {
+          triedFallback = true;
+          img.src = fallbackUrl;
+          return;
+        }
+        img.remove();
+      };
+      img.src = imgUrl;
       slot.appendChild(img);
+      if (img.complete && img.naturalWidth > 0) markLoaded();
+    });
+  }
+
+  const artObserver =
+    typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(
+          (entries) => {
+            entries.forEach((entry) => {
+              if (!entry.isIntersecting) return;
+              const slot = entry.target;
+              artObserver.unobserve(slot);
+              const cid = slot.dataset.artId;
+              const ch = choiceRegistry.get(cid);
+              if (ch) hydrateArtworkForChoice(ch);
+            });
+          },
+          { rootMargin: '220px 0px' }
+        )
+      : null;
+
+  function observeArtworkSlots(container = document) {
+    container.querySelectorAll('[data-art-id]').forEach((slot) => {
+      if (slot.querySelector('img')) return;
+      const cid = slot.dataset.artId;
+      const ch = choiceRegistry.get(cid);
+      if (!ch) return;
+      if (artObserver) artObserver.observe(slot);
+      else hydrateArtworkForChoice(ch);
     });
   }
 
@@ -717,8 +889,9 @@
     activeSubFilter: 'all',
 
     // Active Game Mode & Configurable Options
-    gameMode: 'simple10', // 'simple10' | 'personality40' | 'picky' | 'majority' | 'ymn'
-    choiceCount: 20,      // 10 | 20 | 30 | 40 (for picky, majority, ymn)
+    gameMode: 'multi',     // 'multi' | 'personality40' | 'picky' | 'majority' | 'ymn'
+    multiChoiceCount: 10,  // 10 | 20 | 30 | 40 | 50 (for Multi Choice)
+    choiceCount: 20,       // 10 | 20 | 30 | 40 (for picky, majority, ymn)
     repeatPrevious: false,
     pickyPlayStyle: 'solo', // 'solo' | 'pass' | 'link'
     pickyPlayerCount: 2,    // 2 | 3 | 4 (when pass or link)
@@ -729,6 +902,7 @@
     draft: null,
 
     // Preferences
+    theme: 'default-dark',
     layoutMode: 'auto',
     hideNames: false,
     tasteExpanded: false,
@@ -793,6 +967,64 @@
     activeEmojiSlotIdx: null,
   };
 
+  function applyTheme(themeId, persist = true) {
+    const valid = THEMES.find((t) => t.id === themeId) || THEMES[0];
+    state.theme = valid.id;
+    document.documentElement.setAttribute('data-theme', valid.id);
+    if (persist) saveLocalState();
+    renderThemeMenus();
+  }
+
+  function renderThemeMenus() {
+    const checkSvg = `<svg class="theme-check" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>`;
+    const buildItems = () =>
+      THEMES.map((t) => {
+        const active = t.id === state.theme;
+        return `
+          <button type="button" data-theme-pick="${t.id}" class="theme-item ${active ? 'active' : ''}" role="menuitemradio" aria-checked="${active}">
+            <span class="theme-item-left">
+              <span class="theme-swatch" style="background: linear-gradient(135deg, ${t.bg} 50%, ${t.accent} 50%);"></span>
+              <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(t.label)}</span>
+            </span>
+            ${active ? checkSvg : ''}
+          </button>`;
+      }).join('');
+
+    ['theme-popover-list', 'settings-theme-list'].forEach((id) => {
+      const container = document.getElementById(id);
+      if (!container) return;
+      container.innerHTML = buildItems();
+      container.querySelectorAll('[data-theme-pick]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          playTone(500);
+          applyTheme(btn.dataset.themePick, true);
+          if (id === 'theme-popover-list') closeThemePopover();
+        });
+      });
+    });
+  }
+
+  function openThemePopover(anchorEl) {
+    const pop = document.getElementById('theme-popover');
+    if (!pop.classList.contains('hidden')) {
+      closeThemePopover();
+      return;
+    }
+    renderThemeMenus();
+    const rect = anchorEl.getBoundingClientRect();
+    pop.style.top = `${Math.min(window.innerHeight - 120, rect.bottom + 8)}px`;
+    pop.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
+    pop.classList.remove('hidden');
+    anchorEl.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeThemePopover() {
+    const pop = document.getElementById('theme-popover');
+    if (pop) pop.classList.add('hidden');
+    const btn = document.getElementById('btn-open-theme');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
   function loadLocalState() {
     try {
       const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
@@ -805,6 +1037,7 @@
         if (typeof parsed.settings.soundEnabled === 'boolean') soundEnabled = parsed.settings.soundEnabled;
         if (typeof parsed.settings.hideNames === 'boolean') state.hideNames = parsed.settings.hideNames;
         if (['auto', 'vertical', 'horizontal'].includes(parsed.settings.layoutMode)) state.layoutMode = parsed.settings.layoutMode;
+        if (parsed.settings.theme && THEMES.some((t) => t.id === parsed.settings.theme)) state.theme = parsed.settings.theme;
         if (Array.isArray(parsed.settings.playerNames) && parsed.settings.playerNames.length === 4) {
           state.playerNames = parsed.settings.playerNames.map((n, i) => String(n || '').trim() || `Player ${i + 1}`);
         }
@@ -824,6 +1057,7 @@
             soundEnabled,
             hideNames: state.hideNames,
             layoutMode: state.layoutMode,
+            theme: state.theme,
             playerNames: state.playerNames,
           },
         })
@@ -1482,14 +1716,21 @@
     showToast('Copy the link manually', 'warn');
   }
 
-  function buildThumbHtml(choice, size = 'thumb-md') {
-    const [c1, c2] = choice.gradient || PALETTES[0];
+  function buildArtImgHtml(choice, altText = '', lazy = true) {
     const isPoke = choice.mediaType === 'pokemon';
     const cached = mediaCache.get(choice.id);
     const knownUrl = choice.img || cached?.url || null;
-    const imgHtml = knownUrl
-      ? `<img src="${esc(knownUrl)}" alt="" loading="lazy" class="${isPoke ? 'pokemon-fit' : ''}" onload="this.classList.add('loaded')" onerror="this.remove()" />`
-      : '';
+    if (!knownUrl) return '';
+    const fbAttr = cached?.fallbackUrl ? ` data-fb="${esc(cached.fallbackUrl)}"` : '';
+    const lazyAttr = lazy ? ' decoding="async" loading="lazy"' : '';
+    return `<img src="${esc(knownUrl)}"${fbAttr} alt="${esc(altText)}"${lazyAttr} class="${isPoke ? 'pokemon-fit' : ''}" onload="this.classList.add('loaded');this.parentElement.classList.add('has-img')" onerror="if(this.dataset.fb&&this.src!==this.dataset.fb){this.src=this.dataset.fb;this.dataset.fb='';}else{this.remove();}" />`;
+  }
+
+  function buildThumbHtml(choice, size = 'thumb-md') {
+    registerChoice(choice);
+    const [c1, c2] = choice.gradient || PALETTES[0];
+    const isPoke = choice.mediaType === 'pokemon';
+    const imgHtml = buildArtImgHtml(choice, '', true);
     return `
       <div data-art-id="${esc(choice.id)}" data-art-fit="${isPoke ? 'pokemon' : 'cover'}" class="thumb ${size}" style="background: linear-gradient(135deg, ${c1}, ${c2});">
         <span>${esc(choice.emoji || '✨')}</span>
@@ -1521,7 +1762,9 @@
 
     const modeMeta = GAME_MODES.find((m) => m.id === state.gameMode) || GAME_MODES[0];
     let modeText = modeMeta.short;
-    if (state.gameMode === 'picky') {
+    if (state.gameMode === 'multi') {
+      modeText = `Multi Choice · ${state.multiChoiceCount}`;
+    } else if (state.gameMode === 'picky') {
       const styleTag = state.pickyPlayStyle === 'solo' ? '1P' : state.pickyPlayStyle === 'pass' ? `${state.pickyPlayerCount}P Pass` : `${state.pickyPlayerCount}P Link`;
       modeText = `Picky · ${state.choiceCount} · ${styleTag}`;
     } else if (state.gameMode === 'majority') {
@@ -1569,24 +1812,31 @@
     state.pendingVerdictAction = null;
     state.activeLinkChallenge = options.linkChallenge || null;
 
-    if (state.gameMode === 'simple10') startSimple10(deck, options);
+    if (state.gameMode === 'multi') startMultiChoice(deck, options);
     else if (state.gameMode === 'personality40') startPersonality40(deck, options);
     else if (state.gameMode === 'picky') startPickyChooser(deck, options);
     else if (state.gameMode === 'majority') startMajorityWins(deck, options);
     else if (state.gameMode === 'ymn') startYeahMehNah(deck, options);
   }
 
-  // --- MODE 1: SIMPLE 10-ROUND CHOICE ---
-  function startSimple10(deck, options = {}) {
+  // --- MODE 1: MULTI CHOICE (10, 20, 30, 40, OR 50 CHOICES) ---
+  function startMultiChoice(deck, options = {}) {
     const pool = getFilteredPool(deck, state.activeSubFilter);
-    const targetContenders = deck.isCustom ? Math.min(10, pool.length) : Math.min(11, pool.length); // 11 contenders = 10 rounds
-    const cacheKey = getSessionCacheKey(deck, state.activeSubFilter, 'simple10', targetContenders);
+    const requestedRounds = Number(state.multiChoiceCount) || 10;
+    const targetContenders = deck.isCustom
+      ? Math.min(10, pool.length)
+      : state.repeatPrevious
+        ? requestedRounds + 1
+        : Math.min(requestedRounds + 1, pool.length);
+    const cacheKey = getSessionCacheKey(deck, state.activeSubFilter, 'multi', targetContenders);
 
     let contenders;
     if (options.explicitChoices && options.explicitChoices.length >= 2) {
       contenders = shuffle(options.explicitChoices);
+    } else if ((options.repeatExact || state.repeatPrevious) && state.lastSessionCache[cacheKey] && !options.forceFresh) {
+      contenders = shuffle(state.lastSessionCache[cacheKey]);
     } else {
-      contenders = drawItems(deck, state.activeSubFilter, targetContenders, false);
+      contenders = drawItems(deck, state.activeSubFilter, targetContenders, state.repeatPrevious);
     }
     state.lastSessionCache[cacheKey] = contenders;
 
@@ -1609,7 +1859,7 @@
     showView('arena');
     applyLayoutMode();
     renderArena(true, true);
-    prefetchUpcoming(contenders, 2, 4);
+    prefetchUpcoming(contenders, 2, 5);
   }
 
   // --- MODE 2: 40-ROUND PERSONALITY ---
@@ -1617,8 +1867,8 @@
     const pool = getFilteredPool(deck, state.activeSubFilter);
     if (pool.length < 4) {
       showToast('This category needs at least 4 choices.', 'warn');
-      state.gameMode = 'simple10';
-      startSimple10(deck);
+      state.gameMode = 'multi';
+      startMultiChoice(deck);
       return;
     }
 
@@ -2083,14 +2333,9 @@
     if (!choice) return;
     const [c1, c2] = choice.gradient || PALETTES[0];
     const isPoke = choice.mediaType === 'pokemon';
-    const cached = mediaCache.get(choice.id);
-    const knownUrl = choice.img || cached?.url || null;
+    const imgHtml = buildArtImgHtml(choice, choice.name, false);
 
-    const imgHtml = knownUrl
-      ? `<img src="${esc(knownUrl)}" alt="${esc(choice.name)}" class="${isPoke ? 'pokemon-fit' : ''}" onload="this.classList.add('loaded');this.parentElement.classList.add('has-img')" onerror="this.remove()" />`
-      : '';
-
-    const showStreak = (state.gameMode === 'simple10' || state.gameMode === 'majority') && streak >= 2;
+    const showStreak = (state.gameMode === 'multi' || state.gameMode === 'majority') && streak >= 2;
     const streakHtml = showStreak ? `<span class="card-streak">${streak} streak</span>` : '';
 
     el.innerHTML = `
@@ -2280,12 +2525,8 @@
       .map((ch, idx) => {
         const [c1, c2] = ch.gradient || PALETTES[idx % PALETTES.length];
         const isPoke = ch.mediaType === 'pokemon';
-        const cached = mediaCache.get(ch.id);
-        const knownUrl = ch.img || cached?.url || null;
         const role = a.yeah === idx ? 'yeah' : a.meh === idx ? 'meh' : a.nah === idx ? 'nah' : null;
-        const imgHtml = knownUrl
-          ? `<img src="${esc(knownUrl)}" alt="${esc(ch.name)}" class="${isPoke ? 'pokemon-fit' : ''}" onload="this.classList.add('loaded');this.parentElement.classList.add('has-img')" onerror="this.remove()" />`
-          : '';
+        const imgHtml = buildArtImgHtml(ch, ch.name, false);
         const roleTag = role ? `<span class="ymn-role-tag ${role}">${role}</span>` : '';
 
         return `
@@ -2374,7 +2615,7 @@
       )
       .join('');
 
-    buckets.yeah.slice(0, 12).forEach((b) => hydrateArtworkForChoice(b.item));
+    observeArtworkSlots(document.getElementById('view-ymn-results'));
   }
 
   // =========================================================================
@@ -2651,7 +2892,7 @@
           </div>`;
       })
       .join('');
-    rows.slice(0, 12).forEach((r) => hydrateArtworkForChoice(r));
+    observeArtworkSlots(document.getElementById('view-results'));
   }
 
   // --- PERSONALITY & MULTIPLAYER COMPARISON RENDERER ---
@@ -2875,7 +3116,7 @@
         </div>`
       )
       .join('');
-    visibleWinners.slice(0, 10).forEach((w) => hydrateArtworkForChoice(w));
+    observeArtworkSlots(document.getElementById('view-personality'));
   }
 
   // =========================================================================
@@ -2994,7 +3235,7 @@
             })
             .join('');
 
-    visible.slice(0, 14).forEach((i) => hydrateArtworkForChoice(i));
+    observeArtworkSlots(document.getElementById('view-standings'));
 
     const rem = filtered.length - visible.length;
     document.getElementById('standings-more-wrap').classList.toggle('hidden', rem <= 0);
@@ -3023,6 +3264,7 @@
       catId: deck.id,
       subFilter: state.activeSubFilter || 'all',
       gameMode: state.gameMode,
+      multiChoiceCount: state.multiChoiceCount,
       choiceCount: state.choiceCount,
       repeatPrevious: state.repeatPrevious,
       pickyPlayStyle: state.pickyPlayStyle,
@@ -3099,9 +3341,9 @@
       });
     });
 
-    // 4. Contextual Options Box (for Picky Chooser, Majority Wins, Yeah·Meh·Nah)
+    // 4. Contextual Options Box (for Multi Choice, Picky Chooser, Majority Wins, Yeah·Meh·Nah)
     const cfgBox = document.getElementById('setup-config-box');
-    const needsConfig = ['picky', 'majority', 'ymn'].includes(d.gameMode);
+    const needsConfig = ['multi', 'picky', 'majority', 'ymn'].includes(d.gameMode);
     if (!needsConfig) {
       cfgBox.classList.add('hidden');
       cfgBox.innerHTML = '';
@@ -3109,15 +3351,22 @@
       cfgBox.classList.remove('hidden');
       const parts = [];
 
-      // Choice count selector (10, 20, 30, 40)
+      const countOptions = d.gameMode === 'multi' ? [10, 20, 30, 40, 50] : [10, 20, 30, 40];
+      const activeCount = d.gameMode === 'multi' ? d.multiChoiceCount : d.choiceCount;
+      const countHint =
+        d.gameMode === 'multi' ? 'Choices in your solo bracket' :
+        d.gameMode === 'ymn' ? 'Trios per session' :
+        d.gameMode === 'majority' ? 'Contenders in bracket' :
+        'Head-to-head rounds';
+
       parts.push(`
         <div class="config-row">
           <div>
             <div class="config-label">Number of Choices</div>
-            <div class="config-hint">${d.gameMode === 'ymn' ? 'Trios per session' : d.gameMode === 'majority' ? 'Contenders in bracket' : 'Head-to-head rounds'}</div>
+            <div class="config-hint">${countHint}</div>
           </div>
           <div class="segmented">
-            ${[10, 20, 30, 40].map((n) => `<button type="button" data-draft-count="${n}" class="seg-btn ${d.choiceCount === n ? 'active' : ''}">${n}</button>`).join('')}
+            ${countOptions.map((n) => `<button type="button" data-draft-count="${n}" class="seg-btn ${activeCount === n ? 'active' : ''}">${n}</button>`).join('')}
           </div>
         </div>`);
 
@@ -3193,7 +3442,13 @@
       cfgBox.innerHTML = parts.join('');
 
       cfgBox.querySelectorAll('[data-draft-count]').forEach((b) =>
-        b.addEventListener('click', () => { d.choiceCount = Number(b.dataset.draftCount); playTone(480); renderSetupModal(); })
+        b.addEventListener('click', () => {
+          const val = Number(b.dataset.draftCount);
+          if (d.gameMode === 'multi') d.multiChoiceCount = val;
+          else d.choiceCount = val;
+          playTone(480);
+          renderSetupModal();
+        })
       );
       cfgBox.querySelector('#btn-draft-repeat')?.addEventListener('click', () => {
         d.repeatPrevious = !d.repeatPrevious;
@@ -3239,6 +3494,7 @@
     state.activeDeck = cat;
     state.activeSubFilter = d.subFilter;
     state.gameMode = d.gameMode;
+    state.multiChoiceCount = d.multiChoiceCount;
     state.choiceCount = d.choiceCount;
     state.repeatPrevious = d.repeatPrevious;
     state.pickyPlayStyle = d.pickyPlayStyle;
@@ -3253,6 +3509,7 @@
   // 19. SETTINGS, SHARED & CREATOR
   // =========================================================================
   function renderSettingsUI() {
+    renderThemeMenus();
     document.querySelectorAll('[data-layout-opt]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.layoutOpt === state.layoutMode);
     });
@@ -3299,8 +3556,8 @@
           const target = customDecksCache[b.dataset.playDeck];
           if (!target) return;
           document.getElementById('modal-shared').classList.add('hidden');
-          state.gameMode = 'simple10';
-          startSimple10({ ...target, isCustom: true });
+          state.gameMode = 'multi';
+          startMultiChoice({ ...target, isCustom: true });
         })
       );
       listEl.querySelectorAll('[data-copy-deck]').forEach((b) =>
@@ -3440,7 +3697,12 @@
       renderLiveStandings();
     });
     document.getElementById('btn-nav-create').addEventListener('click', () => { playTone(480); openCreator(); });
-    document.getElementById('btn-open-settings').addEventListener('click', () => { playTone(460); openSettingsModal(); });
+    document.getElementById('btn-open-theme').addEventListener('click', (e) => {
+      e.stopPropagation();
+      playTone(480);
+      openThemePopover(e.currentTarget);
+    });
+    document.getElementById('btn-open-settings').addEventListener('click', () => { playTone(460); closeThemePopover(); openSettingsModal(); });
 
     // Setup Sheet
     document.getElementById('btn-close-setup').addEventListener('click', closeSetupModal);
@@ -3669,8 +3931,8 @@
       } else {
         customDecksCache[parsed.id] = parsed;
         saveLocalState();
-        state.gameMode = 'simple10';
-        startSimple10(parsed);
+        state.gameMode = 'multi';
+        startMultiChoice(parsed);
       }
     });
 
@@ -3698,8 +3960,8 @@
     document.getElementById('btn-creator-copy').addEventListener('click', () => copyToClipboard(document.getElementById('creator-share-url').value, 'Deck link copied!'));
     document.getElementById('btn-creator-play-now').addEventListener('click', () => {
       if (state.lastCreatedDeck) {
-        state.gameMode = 'simple10';
-        startSimple10(state.lastCreatedDeck);
+        state.gameMode = 'multi';
+        startMultiChoice(state.lastCreatedDeck);
       }
     });
     document.getElementById('btn-creator-make-another').addEventListener('click', () => {
@@ -3708,7 +3970,7 @@
       openCreator();
     });
 
-    // Emoji Popover
+    // Emoji & Theme Popover Outside-Click Dismiss
     const emojiGrid = document.getElementById('emoji-grid');
     emojiGrid.innerHTML = CREATOR_EMOJIS.map((em) => `<button type="button" class="emoji-pick">${em}</button>`).join('');
     emojiGrid.querySelectorAll('.emoji-pick').forEach((btn) =>
@@ -3726,11 +3988,16 @@
       if (!pop.classList.contains('hidden') && !pop.contains(e.target) && !e.target.closest('[data-emoji-slot]')) {
         pop.classList.add('hidden');
       }
+      const themePop = document.getElementById('theme-popover');
+      if (!themePop.classList.contains('hidden') && !themePop.contains(e.target) && !e.target.closest('#btn-open-theme')) {
+        closeThemePopover();
+      }
     });
   }
 
   async function boot() {
     loadLocalState();
+    applyTheme(state.theme, false);
     setupEventListeners();
     initCreatorSlots();
     applyLayoutMode();
@@ -3756,8 +4023,8 @@
       } else if (parsedUrl.isCustom) {
         customDecksCache[parsedUrl.id] = parsedUrl;
         saveLocalState();
-        state.gameMode = 'simple10';
-        startSimple10(parsedUrl);
+        state.gameMode = 'multi';
+        startMultiChoice(parsedUrl);
         return;
       }
     }
