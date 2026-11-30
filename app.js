@@ -583,48 +583,289 @@
     return null;
   }
 
+  const INDIAN_LANGS = new Set(['kn', 'hi', 'ta', 'te', 'ml', 'mr', 'bn', 'pa']);
+
+  function normalizeTitleKey(str) {
+    return String(str || '')
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '');
+  }
+
+  function getExpectedMediaContext(choice) {
+    const grp = String(choice.group || '').toLowerCase();
+    const tag = String(choice.tag || '');
+    const id = String(choice.id || '');
+    const slug = String(choice.wikiSlug || '');
+    const isAnime = id.startsWith('anime') || id.startsWith('an-');
+
+    let tmdbRef = null;
+    const tmdbMatch = slug.match(/^tmdb(?:-(movie|tv|person))?:(\d+)$/i);
+    if (tmdbMatch) {
+      tmdbRef = {
+        type: tmdbMatch[1] ? tmdbMatch[1].toLowerCase() : null,
+        id: tmdbMatch[2],
+      };
+    }
+
+    if (choice.mediaType === 'tmdb-movie') {
+      if (grp === 'kannada' || /\bkannada\b/i.test(tag)) {
+        return { langs: ['kn'], fallbackLangs: null, regionLabel: 'Kannada', isAnime: false, tmdbRef };
+      }
+      if (grp === 'hindi' || /\bhindi\b/i.test(tag)) {
+        return { langs: ['hi'], fallbackLangs: null, regionLabel: 'Hindi', isAnime: false, tmdbRef };
+      }
+      if (grp === 'south-india') {
+        if (/\btelugu\b/i.test(tag)) return { langs: ['te'], fallbackLangs: ['te', 'ta', 'ml', 'kn'], regionLabel: 'Telugu', isAnime: false, tmdbRef };
+        if (/\btamil\b/i.test(tag)) return { langs: ['ta'], fallbackLangs: ['ta', 'te', 'ml', 'kn'], regionLabel: 'Tamil', isAnime: false, tmdbRef };
+        if (/\bmalayalam\b/i.test(tag)) return { langs: ['ml'], fallbackLangs: ['ml', 'ta', 'te', 'kn'], regionLabel: 'Malayalam', isAnime: false, tmdbRef };
+        if (/\bkannada\b/i.test(tag)) return { langs: ['kn'], fallbackLangs: ['kn', 'te', 'ta', 'ml'], regionLabel: 'Kannada', isAnime: false, tmdbRef };
+        return { langs: ['te', 'ta', 'ml', 'kn'], fallbackLangs: null, regionLabel: 'Indian', isAnime: false, tmdbRef };
+      }
+      return { langs: null, fallbackLangs: null, regionLabel: '', isAnime: false, tmdbRef };
+    }
+
+    if (choice.mediaType === 'tmdb-tv') {
+      if (isAnime) {
+        return { langs: ['ja'], fallbackLangs: null, regionLabel: 'anime', isAnime: true, tmdbRef };
+      }
+      return { langs: null, fallbackLangs: null, regionLabel: '', isAnime: false, tmdbRef };
+    }
+
+    if (choice.mediaType === 'tmdb-person') {
+      if (grp === 'kannada' || /\bkannada\b/i.test(tag)) {
+        return { langs: ['kn'], fallbackLangs: ['kn', 'te', 'ta', 'ml', 'hi'], regionLabel: 'Kannada', isAnime: false, tmdbRef };
+      }
+      if (grp === 'hindi' || /\bhindi\b/i.test(tag)) {
+        return { langs: ['hi'], fallbackLangs: ['hi', 'kn', 'te', 'ta', 'ml'], regionLabel: 'Hindi', isAnime: false, tmdbRef };
+      }
+      if (grp === 'south-india') {
+        if (/\btamil\b/i.test(tag)) return { langs: ['ta'], fallbackLangs: ['ta', 'te', 'ml', 'kn', 'hi'], regionLabel: 'Tamil', isAnime: false, tmdbRef };
+        if (/\btelugu\b/i.test(tag)) return { langs: ['te'], fallbackLangs: ['te', 'ta', 'ml', 'kn', 'hi'], regionLabel: 'Telugu', isAnime: false, tmdbRef };
+        if (/\bmalayalam\b/i.test(tag)) return { langs: ['ml'], fallbackLangs: ['ml', 'ta', 'te', 'kn', 'hi'], regionLabel: 'Malayalam', isAnime: false, tmdbRef };
+        if (/\bkannada\b/i.test(tag)) return { langs: ['kn'], fallbackLangs: ['kn', 'te', 'ta', 'ml', 'hi'], regionLabel: 'Kannada', isAnime: false, tmdbRef };
+        return { langs: ['ta', 'te', 'ml', 'kn'], fallbackLangs: ['ta', 'te', 'ml', 'kn', 'hi'], regionLabel: 'Indian', isAnime: false, tmdbRef };
+      }
+      return { langs: null, fallbackLangs: null, regionLabel: '', isAnime: false, tmdbRef };
+    }
+
+    return { langs: null, fallbackLangs: null, regionLabel: '', isAnime: false, tmdbRef };
+  }
+
   function buildSearchHint(choice) {
     const clean = choice.name.replace(/\s*\([^)]*\)$/, '').trim();
-    if (choice.mediaType === 'tmdb-movie') return `${clean} ${choice.year || ''} film`.trim();
-    if (choice.mediaType === 'tmdb-person') return `${clean} actor`;
+    const ctx = getExpectedMediaContext(choice);
+    if (choice.mediaType === 'tmdb-movie') {
+      return `${clean} ${choice.year || ''} ${ctx.regionLabel} film`.replace(/\s+/g, ' ').trim();
+    }
+    if (choice.mediaType === 'tmdb-person') {
+      return `${clean} ${ctx.regionLabel} actor`.replace(/\s+/g, ' ').trim();
+    }
     if (choice.mediaType === 'tmdb-tv') {
-      const isAnime = (choice.id || '').startsWith('anime') || (choice.id || '').startsWith('an-');
-      return isAnime ? `${clean} anime` : `${clean} TV series`;
+      return ctx.isAnime ? `${clean} anime` : `${clean} TV series`;
     }
     if ((choice.id || '').startsWith('comfort-foods') || (choice.id || '').startsWith('f-')) return `${clean} dish food`;
     if ((choice.id || '').startsWith('video-games') || (choice.id || '').startsWith('vg-')) return `${clean} video game`;
     return clean;
   }
 
+  function scoreTmdbTitleCandidate(candidate, cleanQuery, choiceYear, isMovie, ctx) {
+    const hasPoster = !!candidate.poster_path;
+    const hasBackdrop = !!candidate.backdrop_path;
+    if (!hasPoster && !hasBackdrop) return -9999;
+
+    const lang = String(candidate.original_language || '').toLowerCase();
+    const genres = Array.isArray(candidate.genre_ids) ? candidate.genre_ids : [];
+
+    // Hard language guard: NEVER show an English/wrong-language poster for Kannada/Hindi/South Indian films
+    if (ctx.langs && !ctx.isAnime) {
+      if (!ctx.langs.includes(lang)) return -9999;
+    }
+
+    // Hard anime guard: must be Animation (genre 16) OR Japanese original language
+    if (ctx.isAnime) {
+      const isAnimGenre = genres.includes(16);
+      if (!isAnimGenre && lang !== 'ja') return -9999;
+    }
+
+    let score = hasPoster ? 35 : 10;
+
+    if (ctx.langs && ctx.langs.includes(lang)) score += 160;
+    if (ctx.isAnime && genres.includes(16)) score += 120;
+
+    const qNorm = normalizeTitleKey(cleanQuery);
+    const tNorm = normalizeTitleKey(isMovie ? candidate.title : candidate.name);
+    const otNorm = normalizeTitleKey(isMovie ? candidate.original_title : candidate.original_name);
+    if (qNorm && (tNorm === qNorm || otNorm === qNorm)) {
+      score += 120;
+    } else if (qNorm && ((tNorm && tNorm.includes(qNorm)) || (otNorm && otNorm.includes(qNorm)) || (tNorm && qNorm.includes(tNorm)))) {
+      score += 45;
+    }
+
+    const rawDate = isMovie ? candidate.release_date : candidate.first_air_date;
+    const candYear = rawDate ? parseInt(rawDate.slice(0, 4), 10) : NaN;
+    const targetYear = choiceYear ? parseInt(String(choiceYear).slice(0, 4), 10) : NaN;
+    if (!Number.isNaN(targetYear) && !Number.isNaN(candYear)) {
+      const diff = Math.abs(candYear - targetYear);
+      if (diff === 0) score += 95;
+      else if (diff === 1) score += 55;
+      else if (diff === 2) score += 15;
+      else score -= Math.min(80, diff * 10);
+    }
+
+    score += Math.min(25, Math.log10((candidate.popularity || 1) + 1) * 9);
+    return score;
+  }
+
+  function scoreTmdbPersonCandidate(candidate, cleanQuery, ctx) {
+    if (!candidate.profile_path) return -9999;
+    const qNorm = normalizeTitleKey(cleanQuery);
+    const nNorm = normalizeTitleKey(candidate.name);
+    const isMultiWord = cleanQuery.trim().includes(' ');
+    const exactName = !!(qNorm && nNorm === qNorm);
+
+    let score = 0;
+    if (exactName) score += 140;
+    else if (qNorm && nNorm && (nNorm.includes(qNorm) || qNorm.includes(nNorm))) score += 40;
+    else score -= 40;
+
+    if (candidate.known_for_department === 'Acting') score += 35;
+
+    if (ctx.langs) {
+      const kfLangs = (candidate.known_for || [])
+        .map((kf) => String(kf.original_language || '').toLowerCase())
+        .filter(Boolean);
+      const hasPrimary = kfLangs.some((l) => ctx.langs.includes(l));
+      const hasIndian = kfLangs.some((l) => INDIAN_LANGS.has(l));
+      if (hasPrimary) {
+        score += 220;
+      } else if (hasIndian) {
+        score += 130;
+      } else if (kfLangs.length > 0) {
+        // Non-Indian credits only: reject non-exact or single-word collisions (e.g. Supriya Ganesh, Tara Strong, Ritu Arya)
+        if (!exactName || !isMultiWord) return -9999;
+        // Multi-word exact name (e.g. Irrfan Khan, Priyanka Chopra, Om Puri): allow only if no Indian candidate beats it
+        score -= 100;
+      }
+    }
+
+    score += Math.min(25, Math.log10((candidate.popularity || 1) + 1) * 8);
+    return score;
+  }
+
   async function fetchTmdbMedia(choice) {
     try {
       const cleanQuery = choice.name.replace(/\s*\([^)]*\)$/, '').trim();
+      const ctx = getExpectedMediaContext(choice);
+
+      // 1. Direct pinned TMDB ID (e.g. tmdb:282582 or tmdb-movie:23150) — 100% exact match
+      if (ctx.tmdbRef) {
+        const defaultEp =
+          choice.mediaType === 'tmdb-person'
+            ? 'person'
+            : choice.mediaType === 'tmdb-movie'
+              ? 'movie'
+              : 'tv';
+        const ep = ctx.tmdbRef.type || defaultEp;
+        const res = await fetch(`https://api.themoviedb.org/3/${ep}/${ctx.tmdbRef.id}?api_key=${TMDB_API_KEY}`);
+        const d = res.ok ? await res.json() : null;
+        if (ep === 'person' && d?.profile_path) {
+          return {
+            url: `${TMDB_PROFILE_HD}${d.profile_path}`,
+            fallbackUrl: `https://image.tmdb.org/t/p/w500${d.profile_path}`,
+          };
+        }
+        if (d?.poster_path) {
+          return {
+            url: `${TMDB_POSTER_HD}${d.poster_path}`,
+            fallbackUrl: `https://image.tmdb.org/t/p/w500${d.poster_path}`,
+          };
+        }
+        if (d?.backdrop_path) {
+          return {
+            url: `${TMDB_POSTER_HD}${d.backdrop_path}`,
+            fallbackUrl: `https://image.tmdb.org/t/p/w500${d.backdrop_path}`,
+          };
+        }
+      }
+
+      // 2. Person search with regional Indian cinema & exact-name scoring
       if (choice.mediaType === 'tmdb-person') {
         const res = await fetch(`https://api.themoviedb.org/3/search/person?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}`);
         const data = res.ok ? await res.json() : null;
-        const hit = data?.results?.find((r) => r.profile_path) || data?.results?.[0];
-        if (hit?.profile_path) {
+        const results = Array.isArray(data?.results) ? data.results : [];
+        let best = null;
+        let bestScore = -1;
+        for (const r of results) {
+          const sc = scoreTmdbPersonCandidate(r, cleanQuery, ctx);
+          if (sc > bestScore) {
+            bestScore = sc;
+            best = r;
+          }
+        }
+        if (best?.profile_path) {
           return {
-            url: `${TMDB_PROFILE_HD}${hit.profile_path}`,
-            fallbackUrl: `https://image.tmdb.org/t/p/w500${hit.profile_path}`,
+            url: `${TMDB_PROFILE_HD}${best.profile_path}`,
+            fallbackUrl: `https://image.tmdb.org/t/p/w500${best.profile_path}`,
           };
         }
         return { url: null, fallbackUrl: null };
       }
 
+      // 3. Movie / TV / Anime search with strict language & animation-genre guards
       const isMovie = choice.mediaType === 'tmdb-movie';
       const endpoint = isMovie ? 'movie' : 'tv';
       const yearParam = choice.year
         ? (isMovie ? `&year=${encodeURIComponent(choice.year)}` : `&first_air_date_year=${encodeURIComponent(choice.year)}`)
         : '';
-      let res = await fetch(`https://api.themoviedb.org/3/search/${endpoint}?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}${yearParam}`);
-      let data = res.ok ? await res.json() : null;
-      let hit = data?.results?.find((r) => r.poster_path) || data?.results?.find((r) => r.backdrop_path) || data?.results?.[0];
+
+      const pool = [];
+      const seenIds = new Set();
+      const collect = (arr) => {
+        if (!Array.isArray(arr)) return;
+        for (const item of arr) {
+          if (item && !seenIds.has(item.id)) {
+            seenIds.add(item.id);
+            pool.push(item);
+          }
+        }
+      };
+
+      const pickBest = (candidates, asMovie = isMovie) => {
+        let best = null;
+        let bestScore = -1;
+        for (const c of candidates) {
+          const sc = scoreTmdbTitleCandidate(c, cleanQuery, choice.year, asMovie, ctx);
+          if (sc > bestScore) {
+            bestScore = sc;
+            best = c;
+          }
+        }
+        return best;
+      };
+
+      // Pass A: Query with year (fast path)
+      const res1 = await fetch(`https://api.themoviedb.org/3/search/${endpoint}?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}${yearParam}`);
+      const data1 = res1.ok ? await res1.json() : null;
+      collect(data1?.results);
+      let hit = pickBest(pool, isMovie);
+
+      // Pass B: If year-scoped query missed the right-language movie (e.g. off-by-1 release year or English collision), query without year
       if (!hit && yearParam) {
-        res = await fetch(`https://api.themoviedb.org/3/search/${endpoint}?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}`);
-        data = res.ok ? await res.json() : null;
-        hit = data?.results?.find((r) => r.poster_path) || data?.results?.find((r) => r.backdrop_path) || data?.results?.[0];
+        const res2 = await fetch(`https://api.themoviedb.org/3/search/${endpoint}?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}`);
+        const data2 = res2.ok ? await res2.json() : null;
+        collect(data2?.results);
+        hit = pickBest(pool, isMovie);
       }
+
+      // Pass C: For anime film series not on TV (e.g. Kara no Kyoukai), check TMDB movie search with anime guard
+      if (!hit && ctx.isAnime) {
+        const res3 = await fetch(`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}`);
+        const data3 = res3.ok ? await res3.json() : null;
+        hit = pickBest(data3?.results || [], true);
+      }
+
       if (hit?.poster_path) {
         return {
           url: `${TMDB_POSTER_HD}${hit.poster_path}`,
@@ -642,7 +883,12 @@
   }
 
   async function fetchWikiSummaryMedia(choice) {
-    const slug = choice.wikiSlug || encodeURIComponent(choice.name.replace(/\s+/g, '_'));
+    const rawSlug = String(choice.wikiSlug || '');
+    if (/^tmdb(?:-(?:movie|tv|person))?:/i.test(rawSlug)) return { url: null, fallbackUrl: null };
+    const isTmdbType = choice.mediaType === 'tmdb-movie' || choice.mediaType === 'tmdb-tv' || choice.mediaType === 'tmdb-person';
+    // Never blindly hit /page/summary/<MovieTitle> without an explicit wikiSlug (avoids English collisions like /Super, /Om, /A, /Black)
+    if (isTmdbType && !rawSlug) return { url: null, fallbackUrl: null };
+    const slug = rawSlug || encodeURIComponent(choice.name.replace(/\s+/g, '_'));
     try {
       const res = await fetch(`https://en.wikipedia.org/api/rest_v1/page/summary/${slug}`, { headers: { Accept: 'application/json' } });
       if (!res.ok) return { url: null, fallbackUrl: null };
@@ -722,7 +968,6 @@
         result = await fetchTmdbMedia(choice);
         if (!result.url) result = await fetchWikiSummaryMedia(choice);
         if (!result.url) result = await fetchWikiSearchImage(choice);
-        if (!result.url) result = await fetchCommonsPhoto(choice);
       } else {
         result = await fetchWikiSummaryMedia(choice);
         if (!result.url) result = await fetchWikiSearchImage(choice);
