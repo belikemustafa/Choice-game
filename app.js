@@ -1349,8 +1349,15 @@
     }
     renderThemeMenus();
     const rect = anchorEl.getBoundingClientRect();
-    pop.style.top = `${Math.min(window.innerHeight - 120, rect.bottom + 8)}px`;
+    const openUpward = rect.bottom > window.innerHeight * 0.62;
     pop.style.right = `${Math.max(12, window.innerWidth - rect.right)}px`;
+    if (openUpward) {
+      pop.style.top = 'auto';
+      pop.style.bottom = `${Math.max(12, window.innerHeight - rect.top + 10)}px`;
+    } else {
+      pop.style.bottom = 'auto';
+      pop.style.top = `${Math.min(window.innerHeight - 120, rect.bottom + 8)}px`;
+    }
     pop.classList.remove('hidden');
     anchorEl.setAttribute('aria-expanded', 'true');
   }
@@ -2700,6 +2707,7 @@
     document.getElementById('quad-progress-fill').style.width = `${Math.round((rNum / total) * 100)}%`;
 
     const chipsEl = document.getElementById('quad-vote-chips');
+    document.getElementById('view-quad')?.classList.toggle('has-vote-chips', isGroup);
     if (isGroup) {
       chipsEl.classList.remove('hidden');
       chipsEl.innerHTML = voters
@@ -3593,6 +3601,7 @@
         <span class="card-cue" aria-hidden="true">${cueText}</span>
       </div>`;
 
+    el.style.setProperty('--card-glow', c1);
     el.setAttribute('aria-label', `Choose ${choice.name}`);
     if (animate) {
       el.classList.remove('card-enter');
@@ -3699,6 +3708,13 @@
     // Blind icon state
     document.getElementById('icon-eye-open').classList.toggle('hidden', state.hideNames);
     document.getElementById('icon-eye-closed').classList.toggle('hidden', !state.hideNames);
+
+    const arenaViewEl = document.getElementById('view-arena');
+    if (arenaViewEl) {
+      arenaViewEl.classList.toggle('has-vote-chips', voters.length > 0);
+      if (state.topChoice?.gradient?.[0]) arenaViewEl.style.setProperty('--deck-glow-a', state.topChoice.gradient[0]);
+      if (state.bottomChoice?.gradient?.[0]) arenaViewEl.style.setProperty('--deck-glow-b', state.bottomChoice.gradient[0]);
+    }
 
     renderArenaCard(document.getElementById('card-top'), state.topChoice, state.topStreak, animateTop, 'top');
     renderArenaCard(document.getElementById('card-bottom'), state.bottomChoice, state.bottomStreak, animateBottom, 'bottom');
