@@ -2564,3 +2564,804 @@ body[data-view="arena"] .verdict-banner {
   }
 }
 
+/* ==========================================================================
+   QUICK NAME-TAP MULTIPLAYER OVERLAY (ZERO-PERMISSION VOTING ON POSTERS)
+   ========================================================================== */
+
+.arena-vote-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  pointer-events: auto;
+}
+
+.vote-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(var(--bg-rgb), 0.62);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: rgba(255, 255, 255, 0.72);
+  transition: border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
+}
+
+.vote-status-chip.voted {
+  color: #ffffff;
+}
+
+.poster-vote-badges {
+  position: absolute;
+  top: 106px;
+  left: 18px;
+  right: 18px;
+  z-index: 8;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  pointer-events: none;
+}
+
+@media (max-width: 619px) {
+  body[data-view="arena"] #card-top .poster-vote-badges {
+    top: 102px;
+    left: 12px;
+    right: 12px;
+  }
+  body[data-view="arena"] #card-bottom .poster-vote-badges {
+    top: 20px;
+    left: 12px;
+    right: 12px;
+  }
+}
+
+.poster-vote-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #090a0d;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  animation: quickPop 0.2s var(--ease-spring) both;
+}
+
+@keyframes quickPop {
+  from { opacity: 0; transform: scale(0.86) translateY(4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.quick-vote-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 18px;
+  background: rgba(var(--bg-rgb), 0.8);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  text-align: center;
+  animation: fadeIn 0.18s ease both;
+}
+
+.quick-vote-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.quick-vote-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: 340px;
+}
+
+.quick-vote-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  font-weight: 700;
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.16s ease, opacity 0.16s ease;
+}
+
+.quick-vote-btn:hover {
+  transform: scale(1.04);
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.quick-vote-btn:active {
+  transform: scale(0.96);
+}
+
+.quick-vote-btn.assigned-here {
+  color: #090a0d;
+}
+
+.quick-vote-btn.assigned-other {
+  opacity: 0.65;
+}
+
+.quick-vote-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 2px;
+}
+
+.quick-vote-link {
+  font-size: 11.5px;
+  color: rgba(255, 255, 255, 0.65);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 4px 6px;
+}
+.quick-vote-link:hover { color: #ffffff; }
+
+/* ==========================================================================
+   3-SECOND BLITZ TIMER & KNOW YOUR FRIEND HOT-SEAT BAR
+   ========================================================================== */
+
+.blitz-clock-pill {
+  pointer-events: auto;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  background: rgba(var(--bg-rgb), 0.72);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+.blitz-clock-pill.urgent {
+  border-color: var(--nah);
+  color: var(--nah);
+}
+
+.blitz-timer-bar {
+  position: fixed;
+  top: 3px;
+  left: 0;
+  right: 0;
+  height: 4px;
+  z-index: 46;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.blitz-timer-fill {
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.05s linear, background-color 0.2s ease;
+}
+.blitz-timer-fill.urgent {
+  background: var(--nah);
+}
+
+.hotseat-bar {
+  position: fixed;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 24;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px;
+  border-radius: var(--radius-pill);
+  background: rgba(var(--bg-rgb), 0.88);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--accent-border);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  max-width: min(92vw, 520px);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+/* ==========================================================================
+   VIEW 9: KEEP 1, CUT 3 (FULL-BLEED 2×2 CINEMA QUAD SPLIT)
+   ========================================================================== */
+
+body[data-view="quad"] {
+  overflow: hidden;
+  height: 100dvh;
+}
+body[data-view="quad"] #app,
+body[data-view="quad"] .main-shell,
+body[data-view="quad"] .quad-view {
+  height: 100dvh;
+  max-width: 100%;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+}
+
+body[data-view="quad"] .topbar {
+  position: fixed;
+  top: 3px;
+  left: 0;
+  right: 0;
+  z-index: 30;
+  background: linear-gradient(180deg, rgba(var(--bg-rgb), 0.74) 0%, rgba(var(--bg-rgb), 0) 100%);
+  border-bottom: none;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+body[data-view="quad"] .topbar-inner { max-width: 100%; padding: 8px 14px; }
+body[data-view="quad"] .topbar-inner > * { pointer-events: auto; }
+body[data-view="quad"] .context-trigger,
+body[data-view="quad"] .topbar-actions .icon-btn {
+  background: rgba(var(--bg-rgb), 0.62);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+body[data-view="quad"] .quad-view .progress-track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: 45;
+  border-radius: 0;
+}
+body[data-view="quad"] .quad-view .arena-meta {
+  position: fixed;
+  top: 52px;
+  left: 14px;
+  right: 14px;
+  z-index: 20;
+  max-width: none;
+  width: auto;
+  margin: 0;
+  pointer-events: none;
+}
+body[data-view="quad"] .quad-view .arena-counter,
+body[data-view="quad"] .quad-view .arena-turn-pill {
+  pointer-events: auto;
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  background: rgba(var(--bg-rgb), 0.6);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 11px;
+}
+
+.quad-grid {
+  width: 100%;
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: 0;
+}
+
+.quad-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  cursor: pointer;
+  user-select: none;
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
+  background: var(--bg-card);
+  transition: filter 0.25s ease, opacity 0.28s ease;
+}
+.quad-card:hover .card-art img.loaded { transform: scale(1.04); }
+.quad-card.quad-saved {
+  box-shadow: inset 0 0 0 3px var(--accent);
+  filter: brightness(1.06);
+  z-index: 5;
+}
+.quad-card.quad-cut {
+  opacity: 0.18;
+  filter: grayscale(0.8);
+}
+
+.quad-card .card-label {
+  text-align: left;
+  padding: 14px 16px 16px;
+}
+.quad-card .card-title {
+  font-family: var(--font-serif);
+  font-size: clamp(18px, 2.8vw, 30px);
+  font-weight: 400;
+  line-height: 1.08;
+}
+.quad-card .card-tag {
+  margin: 0 0 3px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: rgba(255, 255, 255, 0.72);
+}
+.quad-card .poster-vote-badges {
+  top: 12px;
+  left: 12px;
+  right: 12px;
+}
+.quad-card:nth-child(1) .poster-vote-badges,
+.quad-card:nth-child(2) .poster-vote-badges {
+  top: 94px;
+}
+.quad-card .quick-vote-overlay { padding: 12px; gap: 8px; }
+.quad-card .quick-vote-btn { padding: 7px 12px; font-size: 12px; }
+
+/* ==========================================================================
+   VIEW 10: BLIND RANK (TOP 5 / TOP 10 ADAPTIVE STAGE)
+   ========================================================================== */
+
+body[data-view="blind"] {
+  overflow: hidden;
+  height: 100dvh;
+}
+body[data-view="blind"] #app {
+  height: 100dvh;
+  overflow: hidden;
+}
+body[data-view="blind"] .main-shell {
+  max-width: 100%;
+  padding: 0;
+  margin: 0;
+  height: calc(100dvh - 55px);
+  overflow: hidden;
+}
+
+.blind-view {
+  width: 100%;
+  height: 100%;
+}
+
+.blind-stage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.blind-hero-wrap {
+  position: relative;
+  flex: 0 0 43%;
+  min-height: 0;
+  overflow: hidden;
+  border-bottom: 1px solid var(--border);
+}
+
+.blind-hero-meta {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  right: 14px;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.blind-hero-meta .arena-counter,
+.blind-hero-meta .arena-turn-pill {
+  padding: 4px 11px;
+  border-radius: var(--radius-pill);
+  background: rgba(var(--bg-rgb), 0.65);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 11px;
+}
+
+.blind-hero-card {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-card);
+}
+
+.blind-hero-card .card-label {
+  text-align: left;
+  padding: 18px 20px;
+}
+.blind-hero-card .card-title {
+  font-family: var(--font-serif);
+  font-size: clamp(24px, 4vw, 40px);
+  font-weight: 400;
+}
+.blind-hero-card .card-tag {
+  margin: 0 0 4px;
+  font-size: 10.5px;
+  letter-spacing: 0.11em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.blind-slots-panel {
+  flex: 1 1 57%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px max(14px, env(safe-area-inset-bottom));
+  gap: 8px;
+  background: var(--bg);
+  overflow-y: auto;
+}
+
+.blind-slots-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.blind-slots-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 7px;
+  align-content: stretch;
+}
+.blind-slots-grid.cols-2 {
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+}
+
+.blind-slot-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  text-align: left;
+  min-width: 0;
+  transition: border-color 0.18s ease, background 0.18s ease, transform 0.16s ease;
+}
+.blind-slot-btn:not(.filled):hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+}
+.blind-slot-btn.filled {
+  background: var(--bg-card);
+  border-color: var(--border-strong);
+  cursor: default;
+}
+
+.blind-rank-num {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 800;
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-muted);
+}
+.blind-slot-btn[data-rank-idx="0"] .blind-rank-num { background: var(--accent-soft); color: var(--accent); }
+.blind-slot-btn.filled .blind-rank-num { background: var(--accent); color: #090a0d; }
+
+.blind-slot-text {
+  min-width: 0;
+  flex: 1;
+}
+.blind-slot-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.blind-slot-empty {
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+/* ==========================================================================
+   VIEW 11: MOVIE-NIGHT VETO (GROUP ELIMINATION GRID)
+   ========================================================================== */
+
+.veto-header {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.veto-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.veto-player-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.veto-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.veto-card {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--bg-card);
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.22s var(--ease-out), border-color 0.2s ease, opacity 0.25s ease;
+}
+.veto-card:not(.vetoed):hover {
+  transform: translateY(-3px);
+  border-color: var(--nah);
+}
+.veto-card.vetoed {
+  opacity: 0.34;
+  filter: grayscale(0.9);
+  cursor: default;
+}
+.veto-stamp {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  right: 10px;
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(var(--bg-rgb), 0.86);
+  border: 1px solid var(--nah);
+  color: var(--nah);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.veto-card .card-label {
+  text-align: left;
+  padding: 12px 12px 12px;
+}
+.veto-card .card-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.18;
+}
+.veto-card .card-tag {
+  font-size: 10px;
+  margin-top: 2px;
+}
+.veto-card .quick-vote-overlay { padding: 10px; gap: 6px; }
+.veto-card .quick-vote-btn { padding: 6px 10px; font-size: 11.5px; }
+
+/* ==========================================================================
+   BRACKET & MODE RESULTS VISUALS
+   ========================================================================== */
+
+.bracket-rounds-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+.bracket-round-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bracket-match-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elev);
+  border: 1px solid var(--border);
+  font-size: 12.5px;
+}
+.bracket-winner { font-weight: 700; color: var(--text); }
+.bracket-loser { color: var(--text-subtle); text-decoration: line-through; }
+
+.blitz-grade-badge {
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-serif);
+  font-size: 38px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   FOLDABLE PHONE & MULTI-FORM-FACTOR RESPONSIVENESS
+   (Cover Screen <=355px | Unfolded Foldable 620-1023px | Desktop >=1024px)
+   ========================================================================== */
+
+/* 1. Narrow Foldable Outer Cover Screen (Galaxy Z Fold cover ~280-344px) */
+@media (max-width: 355px) {
+  body[data-view="arena"] .topbar-inner,
+  body[data-view="quad"] .topbar-inner {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  body[data-view="arena"] .context-trigger,
+  body[data-view="quad"] .context-trigger {
+    padding: 4px 8px;
+    font-size: 11px;
+    max-width: 56vw;
+  }
+  body[data-view="arena"] .nav-ghost,
+  body[data-view="quad"] .nav-ghost {
+    padding: 4px 6px;
+    font-size: 11px;
+  }
+  body[data-view="arena"] .card-title {
+    font-size: clamp(20px, 6.4vw, 25px);
+  }
+  .quad-card .card-title {
+    font-size: 16px;
+  }
+  .quick-vote-btn {
+    padding: 7px 12px;
+    font-size: 12px;
+  }
+  .blind-slots-grid.cols-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 2. Unfolded Foldable Inner Screen (620px+, e.g. Z Fold 674-717px, Pixel Fold 768px) */
+@media (min-width: 620px) {
+  body[data-view="arena"] .arena-stage {
+    flex-direction: row;
+  }
+  body[data-view="arena"] #card-top {
+    border-bottom: none;
+    border-right: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  body[data-view="arena"] .vs-medallion {
+    width: 44px;
+    height: 44px;
+    font-size: 11px;
+    margin: 0 -22px !important;
+  }
+  body[data-view="arena"] .card-label {
+    padding: 24px 26px 26px;
+  }
+  body[data-view="arena"] #card-top .card-label,
+  body[data-view="arena"] #card-bottom .card-label {
+    padding-bottom: 26px;
+  }
+  body[data-view="arena"] #card-top .poster-vote-badges,
+  body[data-view="arena"] #card-bottom .poster-vote-badges {
+    top: 106px;
+    left: 18px;
+    right: 18px;
+  }
+
+  /* Blind Rank switches seamlessly to side-by-side across foldable inner screen & desktop */
+  .blind-stage {
+    flex-direction: row;
+  }
+  .blind-hero-wrap {
+    flex: 1 1 50%;
+    height: 100%;
+    border-bottom: none;
+    border-right: 1px solid var(--border);
+  }
+  .blind-slots-panel {
+    flex: 1 1 50%;
+    height: 100%;
+    padding: 20px 24px;
+  }
+
+  /* Movie-Night Veto 3 columns on unfolded foldable */
+  .veto-grid {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
+
+  .bracket-rounds-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* 3. Desktop (>= 1024px) */
+@media (min-width: 1024px) {
+  .veto-grid {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+  }
+  .blind-slots-panel {
+    padding: 28px 34px;
+  }
+}
+
+/* 4. Dual-Screen / Foldable Hardware Hinge Alignment (Book & Tabletop Postures) */
+@media (horizontal-viewport-segments: 2) {
+  body[data-view="arena"] .arena-stage {
+    flex-direction: row !important;
+    justify-content: space-between;
+  }
+  body[data-view="arena"] #card-top {
+    flex: 0 0 env(viewport-segment-width 0 0) !important;
+  }
+  body[data-view="arena"] #card-bottom {
+    flex: 0 0 env(viewport-segment-width 1 0) !important;
+  }
+  .blind-hero-wrap {
+    flex: 0 0 env(viewport-segment-width 0 0);
+  }
+  .blind-slots-panel {
+    flex: 0 0 env(viewport-segment-width 1 0);
+  }
+}
+
+@media (vertical-viewport-segments: 2) {
+  body[data-view="arena"] .arena-stage {
+    flex-direction: column !important;
+    justify-content: space-between;
+  }
+  body[data-view="arena"] #card-top {
+    flex: 0 0 env(viewport-segment-height 0 0) !important;
+    border-right: none !important;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.16) !important;
+  }
+  body[data-view="arena"] #card-bottom {
+    flex: 0 0 env(viewport-segment-height 0 1) !important;
+  }
+  body[data-view="arena"] .vs-medallion {
+    margin: -19px 0 !important;
+  }
+}
+
+

@@ -68,19 +68,55 @@
       id: 'picky',
       label: 'Picky Chooser',
       short: 'Picky Chooser',
-      desc: 'Solo, blind Pass & Play, or Send Link for 2–4 players. Compares personalities.',
+      desc: 'Solo, Quick Name-Tap (2–4P), or Send Link. Compares everyone\'s personalities at the end.',
     },
     {
       id: 'majority',
       label: 'Majority Wins',
       short: 'Majority (3P)',
-      desc: '3-player Pass & Play. The choice with the most votes advances to the next round.',
+      desc: '3 players tap a poster and pick their name. Most votes moves to the next round.',
     },
     {
       id: 'ymn',
       label: 'Yeah · Meh · Nah',
       short: 'Yeah · Meh · Nah',
-      desc: 'Rate 3 choices at a time across 10, 20, 30, or 40 rounds. Solo or Pass & Play.',
+      desc: 'Rate 3 choices at a time across 10, 20, 30, or 40 rounds. Solo or group.',
+    },
+    {
+      id: 'bracket',
+      label: 'Knockout Bracket',
+      short: 'Bracket',
+      desc: 'True single-elimination tournament (8, 16, or 32). Play solo or 3P Quick Name-Tap.',
+    },
+    {
+      id: 'blind',
+      label: 'Blind Rank',
+      short: 'Blind Rank',
+      desc: 'Mystery posters arrive one by one. Lock each into #1–#5 or #1–#10 with zero takebacks.',
+    },
+    {
+      id: 'quad',
+      label: 'Keep 1, Cut 3',
+      short: 'Keep 1 · Cut 3',
+      desc: 'Full-screen 2×2 four-way showdown. Save one poster and eliminate three instantly.',
+    },
+    {
+      id: 'veto',
+      label: 'Movie-Night Veto',
+      short: 'Group Veto',
+      desc: '2–4 players tap posters to veto what they don\'t want until 1 unanimous pick survives.',
+    },
+    {
+      id: 'blitz',
+      label: '3-Second Blitz',
+      short: '3s Blitz',
+      desc: 'Pure gut-instinct speedrun with a 3-second countdown bar and reaction speed grade.',
+    },
+    {
+      id: 'friend',
+      label: 'Know Your Friend',
+      short: 'Know Friend',
+      desc: 'One player in the Hot Seat while 2–4 friends predict their pick using Quick Name-Tap.',
     },
   ];
 
@@ -1134,14 +1170,30 @@
     activeSubFilter: 'all',
 
     // Active Game Mode & Configurable Options
-    gameMode: 'multi',     // 'multi' | 'personality40' | 'picky' | 'majority' | 'ymn'
+    gameMode: 'multi',     // 'multi' | 'personality40' | 'picky' | 'majority' | 'ymn' | 'bracket' | 'blind' | 'quad' | 'veto' | 'blitz' | 'friend'
     multiChoiceCount: 10,  // 10 | 20 | 30 | 40 | 50 (for Multi Choice)
     choiceCount: 20,       // 10 | 20 | 30 | 40 (for picky, majority, ymn)
     repeatPrevious: false,
     pickyPlayStyle: 'solo', // 'solo' | 'pass' | 'link'
     pickyPlayerCount: 2,    // 2 | 3 | 4 (when pass or link)
+    pickySecretHandoff: false, // false = instant Click-Poster -> Pick-Name (no permission curtain!)
     ymnPlayerCount: 1,      // 1 | 2 | 3 | 4
+    bracketSize: 16,        // 8 | 16 | 32
+    bracketPlayerCount: 1,  // 1 | 3
+    blindSize: 5,           // 5 | 10
+    quadRounds: 10,         // 5 | 10 | 15 | 20
+    quadPlayerCount: 1,     // 1 | 3
+    vetoPoolSize: 12,       // 8 | 12 | 16
+    vetoPlayerCount: 3,     // 2 | 3 | 4
+    blitzRounds: 10,        // 10 | 20 | 30
+    friendRounds: 10,       // 5 | 10 | 15
+    friendPlayerCount: 3,   // 2 | 3 | 4
+    friendHotSeatIdx: 0,    // 0..3 or -1 for rotating
     playerNames: ['Player 1', 'Player 2', 'Player 3', 'Player 4'],
+
+    // Quick Name-Tap State (zero-permission multiplayer voting on posters)
+    quickVotes: {},         // { [playerIdx]: targetKey } ('top'|'bottom' or quad index '0'..'3')
+    openPickerTarget: null, // 'top'|'bottom' or quad/veto index
 
     // Draft values inside Setup Modal
     draft: null,
@@ -1193,18 +1245,58 @@
     // Picky Chooser Multi-player & Async Link State
     mpHistories: [],         // array of arrays [{ winner, loser, pickedSide }]
     mpReports: [],
-    activeLinkChallenge: null, // { catId, sub, count, totalPlayers, pairIndices, completedPlayers: [{name, picks}], isHostFlow }
+    activeLinkChallenge: null,
 
     // Majority Wins (3P) State
-    currentRoundVotes: [],   // [{ playerIdx, side: 'top'|'bottom', choice }]
-    majorityLog: [],         // [{ round, winner, loser, votes, splitLabel, unanimous }]
+    currentRoundVotes: [],
+    majorityLog: [],
+
+    // Knockout Bracket State
+    bracketQueue: [],        // current round remaining contenders
+    bracketNextRound: [],    // winners advancing to next round
+    bracketRoundNum: 1,
+    bracketMatchIdx: 0,
+    bracketMatchesInRound: 8,
+    bracketHistoryRounds: [], // [{ label, matches: [{ winner, loser, split }] }]
+    bracketTotalMatches: 15,
+    bracketCompletedMatches: 0,
+
+    // Blind Rank State
+    blindQueue: [],
+    blindCurrentIdx: 0,
+    blindSlots: [],          // array of length 5 or 10 (choice or null)
+
+    // Keep 1, Cut 3 (Quad) State
+    quadSets: [],            // array of 4-choice arrays
+    quadRoundIdx: 0,
+    quadSavedList: [],       // [{ round, saved, cut, votes }]
+
+    // Movie-Night Veto State
+    vetoPool: [],            // [{ choice, vetoedBy: null | playerIdx }]
+    vetoLog: [],             // [{ choice, playerIdx }]
+
+    // 3-Second Blitz State
+    blitzTimerId: null,
+    blitzStartTs: 0,
+    blitzLimitMs: 3000,
+    blitzTimes: [],          // ms per pick
+    blitzTimeouts: 0,
+
+    // Know Your Friend State
+    friendPhase: 'guess',    // 'guess' | 'reveal'
+    friendHotSeatPlayer: 0,
+    friendScores: [],        // points per playerIdx
+    friendRoundsLog: [],     // [{ pair, hotSeatIdx, actualSide, guesses }]
+
+    // Unified Mode Results Payload
+    modeResults: null,
 
     // Yeah · Meh · Nah State
     ymnTrios: [],
     ymnRoundIdx: 0,
     ymnAssign: { yeah: null, meh: null, nah: null },
     ymnCurrentRoundPicks: [],
-    ymnSessionLog: [],       // [{ round, trio, picks: [{ playerIdx, playerName, yeah, meh, nah }] }]
+    ymnSessionLog: [],
 
     // Creator
     creatorSlots: [],
@@ -1986,12 +2078,34 @@
   // =========================================================================
   // 10. VIEW ROUTING & TOPBAR SYNC
   // =========================================================================
+  function stopBlitzTimer() {
+    if (state.blitzTimerId) {
+      clearInterval(state.blitzTimerId);
+      state.blitzTimerId = null;
+    }
+  }
+
   function showView(name) {
+    if (name !== 'arena') stopBlitzTimer();
     state.view = name;
     document.body.dataset.view = name;
-    const views = ['arena', 'ymn', 'picky-link', 'results', 'personality', 'ymn-results', 'standings', 'creator'];
+    const views = [
+      'arena',
+      'ymn',
+      'quad',
+      'blind',
+      'veto',
+      'picky-link',
+      'results',
+      'personality',
+      'ymn-results',
+      'mode-results',
+      'standings',
+      'creator',
+    ];
     views.forEach((v) => {
-      document.getElementById(`view-${v}`).classList.toggle('hidden', v !== name);
+      const el = document.getElementById(`view-${v}`);
+      if (el) el.classList.toggle('hidden', v !== name);
     });
     document.getElementById('btn-nav-standings').classList.toggle('active', name === 'standings');
     document.getElementById('btn-nav-create').classList.toggle('active', name === 'creator');
@@ -2011,12 +2125,24 @@
     if (state.gameMode === 'multi') {
       modeText = `Multi Choice · ${state.multiChoiceCount}`;
     } else if (state.gameMode === 'picky') {
-      const styleTag = state.pickyPlayStyle === 'solo' ? '1P' : state.pickyPlayStyle === 'pass' ? `${state.pickyPlayerCount}P Pass` : `${state.pickyPlayerCount}P Link`;
+      const styleTag = state.pickyPlayStyle === 'solo' ? '1P' : state.pickyPlayStyle === 'pass' ? `${state.pickyPlayerCount}P` : `${state.pickyPlayerCount}P Link`;
       modeText = `Picky · ${state.choiceCount} · ${styleTag}`;
     } else if (state.gameMode === 'majority') {
       modeText = `Majority · ${state.choiceCount} · 3P`;
     } else if (state.gameMode === 'ymn') {
       modeText = `Yeah·Meh·Nah · ${state.choiceCount}`;
+    } else if (state.gameMode === 'bracket') {
+      modeText = `Bracket · ${state.bracketSize}${state.bracketPlayerCount > 1 ? ' · 3P' : ''}`;
+    } else if (state.gameMode === 'blind') {
+      modeText = `Blind Rank · Top ${state.blindSize}`;
+    } else if (state.gameMode === 'quad') {
+      modeText = `Keep 1 Cut 3 · ${state.quadRounds}${state.quadPlayerCount > 1 ? ' · 3P' : ''}`;
+    } else if (state.gameMode === 'veto') {
+      modeText = `Veto · ${state.vetoPoolSize} · ${state.vetoPlayerCount}P`;
+    } else if (state.gameMode === 'blitz') {
+      modeText = `3s Blitz · ${state.blitzRounds}`;
+    } else if (state.gameMode === 'friend') {
+      modeText = `Know Friend · ${state.friendPlayerCount}P`;
     }
     document.getElementById('ctx-mode').textContent = modeText;
   }
@@ -2047,6 +2173,7 @@
   }
 
   function startCurrentGame(options = {}) {
+    stopBlitzTimer();
     const deck = options.deck || state.activeDeck || BUILTIN_CATEGORIES[0];
     state.activeDeck = deck;
     if (options.subFilter !== undefined) state.activeSubFilter = options.subFilter;
@@ -2056,6 +2183,8 @@
     state.privacyVisible = false;
     state.verdictVisible = false;
     state.pendingVerdictAction = null;
+    state.quickVotes = {};
+    state.openPickerTarget = null;
     state.activeLinkChallenge = options.linkChallenge || null;
 
     if (state.gameMode === 'multi') startMultiChoice(deck, options);
@@ -2063,6 +2192,12 @@
     else if (state.gameMode === 'picky') startPickyChooser(deck, options);
     else if (state.gameMode === 'majority') startMajorityWins(deck, options);
     else if (state.gameMode === 'ymn') startYeahMehNah(deck, options);
+    else if (state.gameMode === 'bracket') startKnockoutBracket(deck, options);
+    else if (state.gameMode === 'blind') startBlindRank(deck, options);
+    else if (state.gameMode === 'quad') startKeepOneCutThree(deck, options);
+    else if (state.gameMode === 'veto') startMovieNightVeto(deck, options);
+    else if (state.gameMode === 'blitz') startBlitzMode(deck, options);
+    else if (state.gameMode === 'friend') startKnowYourFriend(deck, options);
   }
 
   // --- MODE 1: MULTI CHOICE (10, 20, 30, 40, OR 50 CHOICES) ---
@@ -2278,87 +2413,904 @@
   }
 
   // =========================================================================
-  // 12. 1v1 PICK HANDLING (ALL 4 ARENA MODES)
+  // 11B. NEW GAME MODES (BRACKET, BLIND RANK, KEEP 1 CUT 3, VETO, BLITZ, FRIEND)
   // =========================================================================
-  function handleArenaPick(side) {
-    if (state.view !== 'arena' || state.isAnimatingPick || state.privacyVisible || state.verdictVisible) return;
-    state.isAnimatingPick = true;
+  function getBracketRoundLabel(remaining) {
+    if (remaining <= 2) return 'Grand Final';
+    if (remaining <= 4) return 'Semifinal';
+    if (remaining <= 8) return 'Quarterfinal';
+    if (remaining <= 16) return 'Round of 16';
+    return 'Round of 32';
+  }
 
+  // --- MODE 6: KNOCKOUT BRACKET (8 / 16 / 32 · 1P or 3P QUICK-TAP) ---
+  function startKnockoutBracket(deck, options = {}) {
+    const pool = getFilteredPool(deck, state.activeSubFilter);
+    let desired = Number(state.bracketSize) || 16;
+    while (desired > 4 && desired > pool.length) desired = Math.floor(desired / 2);
+    if (pool.length < 4) {
+      showToast('Need at least 4 choices for a bracket.', 'warn');
+      state.gameMode = 'multi';
+      startMultiChoice(deck);
+      return;
+    }
+    const targetSize = Math.min(desired, pool.length >= 32 ? 32 : pool.length >= 16 ? 16 : pool.length >= 8 ? 8 : 4);
+    const cacheKey = getSessionCacheKey(deck, state.activeSubFilter, 'bracket', targetSize);
+
+    let contenders;
+    if (options.explicitChoices && options.explicitChoices.length >= 4) {
+      contenders = shuffle(options.explicitChoices.slice(0, targetSize));
+    } else if ((options.repeatExact || state.repeatPrevious) && state.lastSessionCache[cacheKey] && !options.forceFresh) {
+      contenders = shuffle(state.lastSessionCache[cacheKey]);
+    } else {
+      contenders = drawItems(deck, state.activeSubFilter, targetSize, state.repeatPrevious);
+    }
+    state.lastSessionCache[cacheKey] = contenders;
+
+    state.roundChoices = contenders;
+    state.activePlayerCount = state.bracketPlayerCount === 3 ? 3 : 1;
+    state.currentPlayerIdx = 0;
+    state.quickVotes = {};
+    state.openPickerTarget = null;
+    state.bracketQueue = [...contenders];
+    state.bracketNextRound = [];
+    state.bracketRoundNum = 1;
+    state.bracketMatchIdx = 0;
+    state.bracketMatchesInRound = Math.floor(contenders.length / 2);
+    state.bracketHistoryRounds = [{ label: getBracketRoundLabel(contenders.length), matches: [] }];
+    state.bracketTotalMatches = contenders.length - 1;
+    state.bracketCompletedMatches = 0;
+    state.roundIndex = 0;
+    state.totalRounds = state.bracketTotalMatches;
+    state.topChoice = contenders[0];
+    state.bottomChoice = contenders[1];
+    state.topStreak = 0;
+    state.bottomStreak = 0;
+    state.duelHistory = [];
+
+    showView('arena');
+    applyLayoutMode();
+    renderArena(true, true);
+    prefetchUpcoming(contenders, 2, 4);
+  }
+
+  function advanceBracketMatch(winner, loser, splitLabel = '') {
+    const curRoundObj = state.bracketHistoryRounds[state.bracketHistoryRounds.length - 1];
+    curRoundObj.matches.push({ winner, loser, split: splitLabel });
+    state.bracketNextRound.push(winner);
+    state.bracketCompletedMatches += 1;
+    state.bracketMatchIdx += 1;
+    state.roundIndex = Math.min(state.bracketTotalMatches - 1, state.bracketCompletedMatches);
+    state.quickVotes = {};
+    state.openPickerTarget = null;
+
+    const nextPairStart = state.bracketMatchIdx * 2;
+    if (nextPairStart + 1 < state.bracketQueue.length) {
+      state.topChoice = state.bracketQueue[nextPairStart];
+      state.bottomChoice = state.bracketQueue[nextPairStart + 1];
+      renderArena(true, true);
+      prefetchUpcoming(state.bracketQueue, nextPairStart + 2, 4);
+      state.isAnimatingPick = false;
+      return;
+    }
+
+    // Current bracket round complete!
+    if (state.bracketNextRound.length === 1) {
+      const champ = state.bracketNextRound[0];
+      recordChampionWin(state.activeDeck, champ, null);
+      state.champion = champ;
+      state.isAnimatingPick = false;
+      playFinishChime();
+      state.modeResults = {
+        kind: 'bracket',
+        champion: champ,
+        rounds: state.bracketHistoryRounds,
+        size: state.roundChoices.length,
+        playerCount: state.activePlayerCount,
+      };
+      showView('mode-results');
+      renderModeResultsView();
+      return;
+    }
+
+    state.bracketQueue = [...state.bracketNextRound];
+    state.bracketNextRound = [];
+    state.bracketRoundNum += 1;
+    state.bracketMatchIdx = 0;
+    state.bracketMatchesInRound = Math.floor(state.bracketQueue.length / 2);
+    state.bracketHistoryRounds.push({ label: getBracketRoundLabel(state.bracketQueue.length), matches: [] });
+    state.topChoice = state.bracketQueue[0];
+    state.bottomChoice = state.bracketQueue[1];
+    showToast(`${getBracketRoundLabel(state.bracketQueue.length)} begins!`, 'success');
+    renderArena(true, true);
+    prefetchUpcoming(state.bracketQueue, 2, 4);
+    state.isAnimatingPick = false;
+  }
+
+  // --- MODE 7: BLIND RANK (TOP 5 OR TOP 10) ---
+  function startBlindRank(deck, options = {}) {
+    const size = Number(state.blindSize) === 10 ? 10 : 5;
+    const pool = getFilteredPool(deck, state.activeSubFilter);
+    if (pool.length < size) {
+      showToast(`Need at least ${size} choices in this filter.`, 'warn');
+      return;
+    }
+    const cacheKey = getSessionCacheKey(deck, state.activeSubFilter, 'blind', size);
+    let items;
+    if (options.explicitChoices && options.explicitChoices.length === size) {
+      items = shuffle(options.explicitChoices);
+    } else if ((options.repeatExact || state.repeatPrevious) && state.lastSessionCache[cacheKey] && !options.forceFresh) {
+      items = shuffle(state.lastSessionCache[cacheKey]);
+    } else {
+      items = drawItems(deck, state.activeSubFilter, size, state.repeatPrevious);
+    }
+    state.lastSessionCache[cacheKey] = items;
+
+    state.blindQueue = items;
+    state.blindCurrentIdx = 0;
+    state.blindSlots = Array(size).fill(null);
+    state.activePlayerCount = 1;
+
+    showView('blind');
+    renderBlindRankView();
+    prefetchUpcoming(items, 1, 4);
+  }
+
+  function renderBlindRankView() {
+    const size = state.blindSlots.length;
+    const current = state.blindQueue[state.blindCurrentIdx];
+    const counter = document.getElementById('blind-counter');
+    if (counter) counter.innerHTML = `Pick <strong>${Math.min(state.blindCurrentIdx + 1, size)}</strong> / ${size}`;
+    const subEl = document.getElementById('blind-sub-label');
+    if (subEl) subEl.textContent = `Top ${size} · ${state.activeDeck?.title || ''}`;
+
+    const hero = document.getElementById('blind-hero-card');
+    if (hero && current) {
+      const [c1, c2] = current.gradient || PALETTES[0];
+      const isPoke = current.mediaType === 'pokemon';
+      const imgHtml = buildArtImgHtml(current, current.name, false);
+      hero.innerHTML = `
+        <div data-art-id="${esc(current.id)}" data-art-fit="${isPoke ? 'pokemon' : 'cover'}" class="card-art" style="background: radial-gradient(circle at 50% 35%, ${c1} 0%, ${c2} 85%);">
+          <div class="card-art-fallback"><span class="card-art-emoji">${esc(current.emoji || '✨')}</span></div>
+          ${imgHtml}
+        </div>
+        <div class="card-scrim"></div>
+        <div class="card-label">
+          ${current.tag ? `<span class="card-tag">${esc(current.tag)}</span>` : ''}
+          <span class="card-title">${esc(current.name)}</span>
+        </div>`;
+      hydrateArtworkForChoice(current);
+    }
+
+    const grid = document.getElementById('blind-slots-grid');
+    if (!grid) return;
+    grid.classList.toggle('cols-2', size === 10);
+    grid.innerHTML = state.blindSlots
+      .map((item, idx) => {
+        if (item) {
+          return `
+            <div class="blind-slot-btn filled" data-rank-idx="${idx}">
+              <span class="blind-rank-num tabular">#${idx + 1}</span>
+              ${buildThumbHtml(item, 'thumb-sm')}
+              <div class="blind-slot-text">
+                <div class="blind-slot-name">${esc(item.name)}</div>
+              </div>
+            </div>`;
+        }
+        return `
+          <button type="button" class="blind-slot-btn" data-rank-idx="${idx}">
+            <span class="blind-rank-num tabular">#${idx + 1}</span>
+            <div class="blind-slot-text">
+              <div class="blind-slot-empty">Lock into #${idx + 1}</div>
+            </div>
+          </button>`;
+      })
+      .join('');
+
+    grid.querySelectorAll('button.blind-slot-btn').forEach((btn) => {
+      btn.addEventListener('click', () => placeBlindRankSlot(Number(btn.dataset.rankIdx)));
+    });
+    observeArtworkSlots(grid);
+  }
+
+  function placeBlindRankSlot(slotIdx) {
+    if (state.view !== 'blind' || state.blindSlots[slotIdx] !== null) return;
+    const item = state.blindQueue[state.blindCurrentIdx];
+    if (!item) return;
+
+    state.blindSlots[slotIdx] = item;
+    playTone(540 - slotIdx * 24);
+    state.blindCurrentIdx += 1;
+
+    if (state.blindCurrentIdx >= state.blindQueue.length) {
+      // Record subtle standings boost for top-ranked items
+      const top = state.blindSlots[0];
+      const bot = state.blindSlots[state.blindSlots.length - 1];
+      if (top && bot) recordLiveVote(state.activeDeck, top, bot, 2);
+      if (top) recordChampionWin(state.activeDeck, top, null);
+      playFinishChime();
+      state.modeResults = {
+        kind: 'blind',
+        ranked: [...state.blindSlots],
+        size: state.blindSlots.length,
+      };
+      showView('mode-results');
+      renderModeResultsView();
+      return;
+    }
+
+    renderBlindRankView();
+    prefetchUpcoming(state.blindQueue, state.blindCurrentIdx + 1, 3);
+  }
+
+  // --- MODE 8: KEEP 1, CUT 3 (FULL-BLEED 2×2 CINEMA QUAD SPLIT) ---
+  function startKeepOneCutThree(deck, options = {}) {
+    const rounds = Number(state.quadRounds) || 10;
+    const pool = getFilteredPool(deck, state.activeSubFilter);
+    if (pool.length < 4) {
+      showToast('Need at least 4 choices for Keep 1, Cut 3.', 'warn');
+      return;
+    }
+    const cacheKey = getSessionCacheKey(deck, state.activeSubFilter, 'quad', rounds);
+
+    let sets;
+    if (options.explicitSets && options.explicitSets.length > 0) {
+      sets = options.explicitSets;
+    } else if ((options.repeatExact || state.repeatPrevious) && state.lastSessionCache[cacheKey] && !options.forceFresh) {
+      sets = state.lastSessionCache[cacheKey];
+    } else {
+      sets = [];
+      const needed = rounds * 4;
+      const drawn = [];
+      while (drawn.length < needed) {
+        const chunk = drawItems(deck, state.activeSubFilter, Math.min(pool.length, needed - drawn.length), true);
+        drawn.push(...chunk);
+        if (chunk.length === 0) break;
+      }
+      for (let i = 0; i < rounds; i++) {
+        const q = drawn.slice(i * 4, i * 4 + 4);
+        if (q.length === 4) sets.push(q);
+      }
+    }
+    state.lastSessionCache[cacheKey] = sets;
+
+    state.quadSets = sets;
+    state.quadRoundIdx = 0;
+    state.quadSavedList = [];
+    state.activePlayerCount = state.quadPlayerCount === 3 ? 3 : 1;
+    state.quickVotes = {};
+    state.openPickerTarget = null;
+    state.isAnimatingPick = false;
+
+    showView('quad');
+    renderQuadView();
+    prefetchUpcoming(sets, 1, 2);
+  }
+
+  function renderQuadView() {
+    const quad = state.quadSets[state.quadRoundIdx];
+    if (!quad) return;
+    const rNum = state.quadRoundIdx + 1;
+    const total = state.quadSets.length;
+    const isGroup = state.activePlayerCount > 1;
+    const voters = isGroup ? [0, 1, 2] : [];
+
+    document.getElementById('quad-counter').innerHTML = `Round <strong>${rNum}</strong> / ${total}`;
+    document.getElementById('quad-kicker').textContent = isGroup ? '3P Quick-Tap · Save 1' : 'Keep 1 · Cut 3';
+    document.getElementById('quad-progress-fill').style.width = `${Math.round((rNum / total) * 100)}%`;
+
+    const chipsEl = document.getElementById('quad-vote-chips');
+    if (isGroup) {
+      chipsEl.classList.remove('hidden');
+      chipsEl.innerHTML = voters
+        .map((pIdx) => {
+          const v = state.quickVotes[pIdx];
+          const col = PLAYER_COLORS[pIdx % 4].hex;
+          return `<span class="vote-status-chip ${v !== undefined ? 'voted' : ''}" style="${v !== undefined ? `border-color:${col}; background:${col}28; color:${col};` : ''}"><span class="player-dot" style="background:${col};"></span>${esc(getPlayerName(pIdx))}${v !== undefined ? ' ✓' : ''}</span>`;
+        })
+        .join('');
+    } else {
+      chipsEl.classList.add('hidden');
+    }
+
+    const grid = document.getElementById('quad-grid');
+    grid.innerHTML = quad
+      .map((ch, idx) => {
+        const [c1, c2] = ch.gradient || PALETTES[idx % PALETTES.length];
+        const isPoke = ch.mediaType === 'pokemon';
+        const imgHtml = buildArtImgHtml(ch, ch.name, false);
+        const key = String(idx);
+        const assignedBadges = isGroup
+          ? voters
+              .filter((p) => state.quickVotes[p] === key)
+              .map((p) => `<span class="poster-vote-badge" style="background:${PLAYER_COLORS[p % 4].hex};">${esc(getPlayerName(p))}</span>`)
+              .join('')
+          : '';
+        const pickerHtml =
+          isGroup && state.openPickerTarget === key
+            ? buildQuickVoteOverlayHtml(key, ch.name, voters, `Who saves ${ch.name}?`)
+            : '';
+
+        return `
+          <div class="quad-card" role="button" tabindex="0" data-quad-idx="${idx}">
+            <div data-art-id="${esc(ch.id)}" data-art-fit="${isPoke ? 'pokemon' : 'cover'}" class="card-art" style="background: radial-gradient(circle at 50% 35%, ${c1} 0%, ${c2} 85%);">
+              <div class="card-art-fallback"><span class="card-art-emoji" style="font-size:44px;">${esc(ch.emoji || '✨')}</span></div>
+              ${imgHtml}
+            </div>
+            <div class="card-scrim"></div>
+            ${assignedBadges ? `<div class="poster-vote-badges">${assignedBadges}</div>` : ''}
+            ${pickerHtml}
+            <div class="card-label ${state.hideNames ? 'blind' : ''}">
+              ${ch.tag ? `<span class="card-tag">${esc(ch.tag)}</span>` : ''}
+              <span class="card-title">${esc(ch.name)}</span>
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    grid.querySelectorAll('.quad-card').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (state.isAnimatingPick) return;
+        if (e.target.closest('.quick-vote-overlay')) return;
+        const idx = Number(card.dataset.quadIdx);
+        if (isGroup) {
+          playTone(460);
+          state.openPickerTarget = String(idx);
+          renderQuadView();
+        } else {
+          finalizeQuadRound(idx);
+        }
+      });
+    });
+
+    bindQuickVoteOverlayEvents(grid, (pIdx, targetKey) => {
+      playTone(480 + pIdx * 30);
+      state.quickVotes[pIdx] = targetKey;
+      state.openPickerTarget = null;
+      if (Object.keys(state.quickVotes).length >= 3) {
+        // Tally majority (or first-voted on 1-1-1 tie)
+        const counts = {};
+        Object.values(state.quickVotes).forEach((k) => { counts[k] = (counts[k] || 0) + 1; });
+        const bestKey = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+        finalizeQuadRound(Number(bestKey), { ...state.quickVotes });
+      } else {
+        renderQuadView();
+      }
+    }, () => {
+      state.openPickerTarget = null;
+      renderQuadView();
+    });
+
+    quad.forEach((c) => hydrateArtworkForChoice(c));
+  }
+
+  function finalizeQuadRound(savedIdx, groupVotes = null) {
+    if (state.isAnimatingPick) return;
+    state.isAnimatingPick = true;
+    const quad = state.quadSets[state.quadRoundIdx];
+    const saved = quad[savedIdx];
+    const cut = quad.filter((_, i) => i !== savedIdx);
+
+    playTone(540);
+    cut.forEach((loser) => recordLiveVote(state.activeDeck, saved, loser, 1));
+    state.quadSavedList.push({ round: state.quadRoundIdx + 1, saved, cut, votes: groupVotes });
+
+    const cards = document.querySelectorAll('#quad-grid .quad-card');
+    cards.forEach((c, i) => c.classList.add(i === savedIdx ? 'quad-saved' : 'quad-cut'));
+
+    setTimeout(() => {
+      state.quadRoundIdx += 1;
+      state.quickVotes = {};
+      state.openPickerTarget = null;
+      state.isAnimatingPick = false;
+
+      if (state.quadRoundIdx >= state.quadSets.length) {
+        playFinishChime();
+        state.modeResults = {
+          kind: 'quad',
+          savedList: [...state.quadSavedList],
+          playerCount: state.activePlayerCount,
+        };
+        showView('mode-results');
+        renderModeResultsView();
+      } else {
+        renderQuadView();
+        prefetchUpcoming(state.quadSets, state.quadRoundIdx + 1, 2);
+      }
+    }, 340);
+  }
+
+  // --- MODE 9: MOVIE-NIGHT VETO (2–4P GROUP ELIMINATION DECIDER) ---
+  function startMovieNightVeto(deck, options = {}) {
+    const size = Number(state.vetoPoolSize) || 12;
+    const pool = getFilteredPool(deck, state.activeSubFilter);
+    const target = Math.min(size, Math.max(4, pool.length));
+    const cacheKey = getSessionCacheKey(deck, state.activeSubFilter, 'veto', target);
+
+    let items;
+    if (options.explicitChoices && options.explicitChoices.length >= 4) {
+      items = shuffle(options.explicitChoices);
+    } else if ((options.repeatExact || state.repeatPrevious) && state.lastSessionCache[cacheKey] && !options.forceFresh) {
+      items = shuffle(state.lastSessionCache[cacheKey]);
+    } else {
+      items = drawItems(deck, state.activeSubFilter, target, state.repeatPrevious);
+    }
+    state.lastSessionCache[cacheKey] = items;
+
+    state.vetoPool = items.map((choice) => ({ choice, vetoedBy: null }));
+    state.vetoLog = [];
+    state.activePlayerCount = state.vetoPlayerCount || 3;
+    state.openPickerTarget = null;
+
+    showView('veto');
+    renderVetoView();
+    items.forEach((c) => hydrateArtworkForChoice(c));
+  }
+
+  function renderVetoView() {
+    const remaining = state.vetoPool.filter((e) => e.vetoedBy === null);
+    const players = Array.from({ length: state.activePlayerCount }, (_, i) => i);
+
+    document.getElementById('veto-remaining-pill').textContent = `${remaining.length} left`;
+    document.getElementById('veto-headline').textContent =
+      remaining.length === 2
+        ? 'Final Veto — tap the one to cut!'
+        : `Tap any poster to veto (${remaining.length} left)`;
+
+    const vetoCounts = players.map((p) => state.vetoLog.filter((l) => l.playerIdx === p).length);
+    document.getElementById('veto-player-bar').innerHTML = players
+      .map((p) => {
+        const col = PLAYER_COLORS[p % 4].hex;
+        return `<span class="tag-pill" style="border-color:${col}55;"><span class="player-dot" style="background:${col};"></span>${esc(getPlayerName(p))} · ${vetoCounts[p]} veto${vetoCounts[p] === 1 ? '' : 'es'}</span>`;
+      })
+      .join('');
+
+    const grid = document.getElementById('veto-grid');
+    grid.innerHTML = state.vetoPool
+      .map((entry, idx) => {
+        const ch = entry.choice;
+        const [c1, c2] = ch.gradient || PALETTES[idx % PALETTES.length];
+        const isPoke = ch.mediaType === 'pokemon';
+        const imgHtml = buildArtImgHtml(ch, ch.name, true);
+        const isVetoed = entry.vetoedBy !== null;
+        const key = String(idx);
+        const pickerHtml =
+          !isVetoed && state.openPickerTarget === key
+            ? buildQuickVoteOverlayHtml(key, ch.name, players, `Who vetoes ${ch.name}?`, false)
+            : '';
+
+        return `
+          <div class="veto-card ${isVetoed ? 'vetoed' : ''}" role="button" tabindex="0" data-veto-idx="${idx}">
+            <div data-art-id="${esc(ch.id)}" data-art-fit="${isPoke ? 'pokemon' : 'cover'}" class="card-art" style="background: radial-gradient(circle at 50% 35%, ${c1} 0%, ${c2} 85%);">
+              <div class="card-art-fallback"><span class="card-art-emoji" style="font-size:36px;">${esc(ch.emoji || '✨')}</span></div>
+              ${imgHtml}
+            </div>
+            <div class="card-scrim"></div>
+            ${isVetoed ? `<span class="veto-stamp">✕ ${esc(getPlayerName(entry.vetoedBy))}</span>` : ''}
+            ${pickerHtml}
+            <div class="card-label">
+              <span class="card-title">${esc(ch.name)}</span>
+              ${ch.tag ? `<span class="card-tag">${esc(ch.tag)}</span>` : ''}
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    grid.querySelectorAll('.veto-card:not(.vetoed)').forEach((card) => {
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.quick-vote-overlay')) return;
+        playTone(430);
+        state.openPickerTarget = card.dataset.vetoIdx;
+        renderVetoView();
+      });
+    });
+
+    bindQuickVoteOverlayEvents(grid, (pIdx, targetKey) => {
+      const idx = Number(targetKey);
+      const entry = state.vetoPool[idx];
+      if (!entry || entry.vetoedBy !== null) return;
+      entry.vetoedBy = pIdx;
+      state.vetoLog.push({ choice: entry.choice, playerIdx: pIdx });
+      state.openPickerTarget = null;
+      playTone(340);
+
+      const left = state.vetoPool.filter((e) => e.vetoedBy === null);
+      if (left.length <= 1) {
+        const winner = left[0]?.choice || entry.choice;
+        recordChampionWin(state.activeDeck, winner, null);
+        playFinishChime();
+        state.modeResults = {
+          kind: 'veto',
+          winner,
+          vetoLog: [...state.vetoLog],
+          playerCount: state.activePlayerCount,
+        };
+        showView('mode-results');
+        renderModeResultsView();
+      } else {
+        renderVetoView();
+      }
+    }, () => {
+      state.openPickerTarget = null;
+      renderVetoView();
+    });
+
+    observeArtworkSlots(grid);
+  }
+
+  // --- MODE 10: 3-SECOND BLITZ (TIMED GUT-INSTINCT SPEEDRUN) ---
+  function startBlitzMode(deck, options = {}) {
+    const requestedRounds = Number(state.blitzRounds) || 10;
+    const pool = getFilteredPool(deck, state.activeSubFilter);
+    const targetContenders = Math.min(requestedRounds + 1, Math.max(2, pool.length));
+    const cacheKey = getSessionCacheKey(deck, state.activeSubFilter, 'blitz', targetContenders);
+
+    let contenders;
+    if (options.explicitChoices && options.explicitChoices.length >= 2) {
+      contenders = shuffle(options.explicitChoices);
+    } else if ((options.repeatExact || state.repeatPrevious) && state.lastSessionCache[cacheKey] && !options.forceFresh) {
+      contenders = shuffle(state.lastSessionCache[cacheKey]);
+    } else {
+      contenders = drawItems(deck, state.activeSubFilter, targetContenders, state.repeatPrevious);
+    }
+    state.lastSessionCache[cacheKey] = contenders;
+
+    state.roundChoices = contenders;
+    state.activePlayerCount = 1;
+    state.topChoice = contenders[0];
+    state.bottomChoice = contenders[1];
+    state.topStreak = 0;
+    state.bottomStreak = 0;
+    state.nextIndex = 2;
+    state.roundIndex = 0;
+    state.totalRounds = Math.max(1, contenders.length - 1);
+    state.duelHistory = [];
+    state.blitzTimes = [];
+    state.blitzTimeouts = 0;
+
+    showView('arena');
+    applyLayoutMode();
+    renderArena(true, true);
+    prefetchUpcoming(contenders, 2, 5);
+    startBlitzRoundClock();
+  }
+
+  function startBlitzRoundClock() {
+    stopBlitzTimer();
+    if (state.gameMode !== 'blitz' || state.view !== 'arena') return;
+    state.blitzStartTs = Date.now();
+    const fill = document.getElementById('blitz-timer-fill');
+    const clock = document.getElementById('blitz-clock-pill');
+    if (fill) { fill.style.width = '100%'; fill.classList.remove('urgent'); }
+    if (clock) { clock.textContent = '3.0s'; clock.classList.remove('urgent'); }
+
+    state.blitzTimerId = setInterval(() => {
+      if (state.view !== 'arena' || state.gameMode !== 'blitz') { stopBlitzTimer(); return; }
+      const elapsed = Date.now() - state.blitzStartTs;
+      const rem = Math.max(0, state.blitzLimitMs - elapsed);
+      const pct = (rem / state.blitzLimitMs) * 100;
+      const urgent = rem <= 1000;
+      if (fill) { fill.style.width = `${pct.toFixed(1)}%`; fill.classList.toggle('urgent', urgent); }
+      if (clock) { clock.textContent = `${(rem / 1000).toFixed(1)}s`; clock.classList.toggle('urgent', urgent); }
+
+      if (rem <= 0) {
+        stopBlitzTimer();
+        state.blitzTimeouts += 1;
+        state.blitzTimes.push(state.blitzLimitMs);
+        showToast('Time up! Auto-advancing…', 'warn');
+        handleArenaPick(Math.random() < 0.5 ? 'top' : 'bottom', { fromTimeout: true });
+      }
+    }, 50);
+  }
+
+  // --- MODE 11: KNOW YOUR FRIEND (2–4P HOT SEAT PREDICTION) ---
+  function startKnowYourFriend(deck, options = {}) {
+    const rounds = Number(state.friendRounds) || 10;
+    const cacheKey = getSessionCacheKey(deck, state.activeSubFilter, 'friend', rounds);
+
+    let pairs;
+    if (options.explicitPairs && options.explicitPairs.length > 0) {
+      pairs = options.explicitPairs;
+    } else if ((options.repeatExact || state.repeatPrevious) && state.lastSessionCache[cacheKey] && !options.forceFresh) {
+      pairs = state.lastSessionCache[cacheKey];
+    } else {
+      pairs = buildDistinctPairs(deck, state.activeSubFilter, rounds, state.repeatPrevious);
+    }
+    if (!pairs || pairs.length === 0) {
+      showToast('Not enough choices in this filter.', 'warn');
+      return;
+    }
+    state.lastSessionCache[cacheKey] = pairs;
+
+    const pCount = Math.max(2, Math.min(4, Number(state.friendPlayerCount) || 3));
+    state.pairs = pairs;
+    state.activePlayerCount = pCount;
+    state.roundIndex = 0;
+    state.totalRounds = pairs.length;
+    state.topChoice = pairs[0][0];
+    state.bottomChoice = pairs[0][1];
+    state.topStreak = 0;
+    state.bottomStreak = 0;
+    state.friendPhase = 'guess';
+    state.friendHotSeatPlayer = state.friendHotSeatIdx === -1 ? 0 : Math.min(state.friendHotSeatIdx, pCount - 1);
+    state.friendScores = Array(pCount).fill(0);
+    state.friendRoundsLog = [];
+    state.quickVotes = {};
+    state.openPickerTarget = null;
+
+    showView('arena');
+    applyLayoutMode();
+    renderArena(true, true);
+    prefetchUpcoming(pairs, 1, 3);
+  }
+
+  // =========================================================================
+  // 12. QUICK NAME-TAP ENGINE & 1v1 ARENA PICK HANDLING
+  // =========================================================================
+  function getArenaVoterIndices() {
+    if (state.gameMode === 'majority') return [0, 1, 2];
+    if (state.gameMode === 'bracket' && state.activePlayerCount > 1) return [0, 1, 2];
+    if (state.gameMode === 'picky' && state.activePlayerCount > 1 && !state.pickySecretHandoff) {
+      return Array.from({ length: state.activePlayerCount }, (_, i) => i);
+    }
+    if (state.gameMode === 'friend' && state.friendPhase === 'guess') {
+      return Array.from({ length: state.activePlayerCount }, (_, i) => i).filter((i) => i !== state.friendHotSeatPlayer);
+    }
+    return [];
+  }
+
+  function isArenaQuickVote() {
+    return getArenaVoterIndices().length > 0;
+  }
+
+  function buildQuickVoteOverlayHtml(targetKey, itemName, voterIndices, promptLabel, showVoteState = true) {
+    return `
+      <div class="quick-vote-overlay" data-qv-overlay="1">
+        <div class="quick-vote-title">${esc(promptLabel)}</div>
+        <div class="quick-vote-pills">
+          ${voterIndices
+            .map((pIdx) => {
+              const col = PLAYER_COLORS[pIdx % 4].hex;
+              const cur = showVoteState ? state.quickVotes[pIdx] : undefined;
+              const here = cur === targetKey;
+              const other = cur !== undefined && !here;
+              return `
+                <button type="button" data-qv-player="${pIdx}" data-qv-target="${esc(targetKey)}" class="quick-vote-btn ${here ? 'assigned-here' : other ? 'assigned-other' : ''}" style="border-color:${col}; ${here ? `background:${col}; color:#090a0d;` : ''}">
+                  <span class="player-dot" style="background:${here ? '#090a0d' : col};"></span>
+                  <span>${esc(getPlayerName(pIdx))}${here ? ' ✓' : other ? ' (switch)' : ''}</span>
+                </button>`;
+            })
+            .join('')}
+        </div>
+        <div class="quick-vote-actions">
+          <button type="button" data-qv-cancel="1" class="quick-vote-link">Cancel</button>
+          <button type="button" data-qv-edit-names="1" class="quick-vote-link">✎ Edit names</button>
+        </div>
+      </div>`;
+  }
+
+  function bindQuickVoteOverlayEvents(root, onPickPlayer, onCancel) {
+    root.querySelectorAll('[data-qv-player]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onPickPlayer(Number(btn.dataset.qvPlayer), btn.dataset.qvTarget);
+      });
+    });
+    root.querySelectorAll('[data-qv-cancel]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onCancel();
+      });
+    });
+    root.querySelectorAll('[data-qv-edit-names]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        onCancel();
+        openSettingsModal();
+        setTimeout(() => document.querySelector('#settings-player-names input')?.focus(), 80);
+      });
+    });
+  }
+
+  function assignArenaQuickVote(playerIdx, side) {
+    playTone(470 + playerIdx * 28);
+    state.quickVotes[playerIdx] = side;
+    state.openPickerTarget = null;
+
+    const voters = getArenaVoterIndices();
+    const allVoted = voters.every((p) => state.quickVotes[p] !== undefined);
+    if (!allVoted) {
+      renderArena(false, false);
+      return;
+    }
+
+    // All players have voted! Resolve cleanly with ZERO permission screens!
+    if (state.gameMode === 'friend') {
+      state.friendPhase = 'reveal';
+      renderArena(false, false);
+      showToast(`All guesses in! Now ${getPlayerName(state.friendHotSeatPlayer)} taps their pick`, 'success');
+      return;
+    }
+
+    if (state.gameMode === 'picky') {
+      voters.forEach((pIdx) => {
+        const s = state.quickVotes[pIdx];
+        const w = s === 'top' ? state.topChoice : state.bottomChoice;
+        const l = s === 'top' ? state.bottomChoice : state.topChoice;
+        recordLiveVote(state.activeDeck, w, l, 1);
+        state.mpHistories[pIdx].push({ winner: w, loser: l, side: s });
+      });
+      state.quickVotes = {};
+      state.isAnimatingPick = true;
+      setTimeout(() => advancePairRound(), 220);
+      return;
+    }
+
+    if (state.gameMode === 'majority' || state.gameMode === 'bracket') {
+      const votesArr = voters.map((pIdx) => {
+        const s = state.quickVotes[pIdx];
+        return { playerIdx: pIdx, side: s, choice: s === 'top' ? state.topChoice : state.bottomChoice };
+      });
+      const topVotes = votesArr.filter((v) => v.side === 'top').length;
+      const bottomVotes = votesArr.length - topVotes;
+      const majSide = topVotes >= bottomVotes ? 'top' : 'bottom';
+      const majWinner = majSide === 'top' ? state.topChoice : state.bottomChoice;
+      const majLoser = majSide === 'top' ? state.bottomChoice : state.topChoice;
+      const majCount = Math.max(topVotes, bottomVotes);
+      const minCount = votesArr.length - majCount;
+
+      recordLiveVote(state.activeDeck, majWinner, majLoser, 1);
+      state.duelHistory.push({ winner: majWinner, loser: majLoser });
+
+      if (state.gameMode === 'bracket') {
+        state.isAnimatingPick = true;
+        const winEl = document.getElementById(majSide === 'top' ? 'card-top' : 'card-bottom');
+        const loseEl = document.getElementById(majSide === 'top' ? 'card-bottom' : 'card-top');
+        winEl.classList.add('picked-win');
+        loseEl.classList.add('picked-lose');
+        showToast(`${majCount}–${minCount} · ${majWinner.name} advances!`, 'success');
+        setTimeout(() => {
+          winEl.classList.remove('picked-win');
+          loseEl.classList.remove('picked-lose');
+          advanceBracketMatch(majWinner, majLoser, `${majCount}–${minCount}`);
+        }, 560);
+        return;
+      }
+
+      // Majority Wins (3P)
+      state.majorityLog.push({
+        round: state.roundIndex + 1,
+        winner: majWinner,
+        loser: majLoser,
+        majSide,
+        majCount,
+        minCount,
+        unanimous: majCount === 3,
+        votes: votesArr,
+      });
+      if (majSide === 'top') { state.topStreak += 1; state.bottomStreak = 0; }
+      else { state.bottomStreak += 1; state.topStreak = 0; }
+
+      state.quickVotes = {};
+      showMajorityVerdict(majSide, majWinner, majCount, minCount, votesArr);
+    }
+  }
+
+  function handleArenaPick(side, opts = {}) {
+    if (state.view !== 'arena' || state.isAnimatingPick || state.privacyVisible || state.verdictVisible) return;
+
+    // 1. Zero-Permission Quick Name-Tap Mode: click poster -> player names pop up on that poster!
+    if (isArenaQuickVote()) {
+      playTone(side === 'top' ? 470 : 420);
+      state.openPickerTarget = side;
+      renderArena(false, false);
+      return;
+    }
+
+    state.isAnimatingPick = true;
     const winner = side === 'top' ? state.topChoice : state.bottomChoice;
     const loser = side === 'top' ? state.bottomChoice : state.topChoice;
     const winEl = document.getElementById(side === 'top' ? 'card-top' : 'card-bottom');
     const loseEl = document.getElementById(side === 'top' ? 'card-bottom' : 'card-top');
 
-    // BLIND PASS & PLAY CHECK (Picky Chooser 2-4P Pass & Play, OR Majority Wins 3P)
-    const isBlindTurn =
-      (state.gameMode === 'picky' && state.activePlayerCount > 1) ||
-      state.gameMode === 'majority';
-
+    // 2. Optional Secret Handoff (only when Picky Chooser Secret Handoff toggle is explicitly enabled)
+    const isBlindTurn = state.gameMode === 'picky' && state.activePlayerCount > 1 && state.pickySecretHandoff;
     playTone(side === 'top' ? 470 : 420);
 
     if (isBlindTurn) {
-      // Do NOT highlight the chosen card so next player cannot glimpse it!
-      if (state.gameMode === 'picky') {
-        recordLiveVote(state.activeDeck, winner, loser, 1);
-        state.mpHistories[state.currentPlayerIdx].push({ winner, loser, side });
+      recordLiveVote(state.activeDeck, winner, loser, 1);
+      state.mpHistories[state.currentPlayerIdx].push({ winner, loser, side });
 
-        if (state.currentPlayerIdx < state.activePlayerCount - 1) {
-          const prevIdx = state.currentPlayerIdx;
-          state.currentPlayerIdx += 1;
-          state.isAnimatingPick = false;
-          showArenaPrivacyCurtain(prevIdx, state.currentPlayerIdx);
-          return;
-        }
-        // Last player in this round picked! Advance round cleanly
-        setTimeout(() => {
-          state.currentPlayerIdx = 0;
-          advancePairRound();
-        }, 160);
+      if (state.currentPlayerIdx < state.activePlayerCount - 1) {
+        const prevIdx = state.currentPlayerIdx;
+        state.currentPlayerIdx += 1;
+        state.isAnimatingPick = false;
+        showArenaPrivacyCurtain(prevIdx, state.currentPlayerIdx);
         return;
       }
+      setTimeout(() => {
+        state.currentPlayerIdx = 0;
+        advancePairRound();
+      }, 160);
+      return;
+    }
 
-      if (state.gameMode === 'majority') {
-        state.currentRoundVotes.push({ playerIdx: state.currentPlayerIdx, side, choice: winner });
-        if (state.currentPlayerIdx < 2) {
-          const prevIdx = state.currentPlayerIdx;
-          state.currentPlayerIdx += 1;
+    // 3. Know Your Friend — Hot Seat Reveal Tap!
+    if (state.gameMode === 'friend' && state.friendPhase === 'reveal') {
+      winEl.classList.add('picked-win');
+      loseEl.classList.add('picked-lose');
+      recordLiveVote(state.activeDeck, winner, loser, 1);
+
+      const rightNames = [];
+      const guessesCopy = { ...state.quickVotes };
+      Object.entries(guessesCopy).forEach(([pStr, gSide]) => {
+        const pIdx = Number(pStr);
+        if (gSide === side) {
+          state.friendScores[pIdx] = (state.friendScores[pIdx] || 0) + 1;
+          rightNames.push(getPlayerName(pIdx));
+        }
+      });
+
+      state.friendRoundsLog.push({
+        pair: [state.topChoice, state.bottomChoice],
+        hotSeatIdx: state.friendHotSeatPlayer,
+        actualSide: side,
+        actualChoice: winner,
+        guesses: guessesCopy,
+      });
+
+      showToast(
+        rightNames.length > 0
+          ? `${winner.name}! +1 pt to ${rightNames.join(', ')}`
+          : `${winner.name}! Nobody guessed it!`,
+        rightNames.length > 0 ? 'success' : 'warn'
+      );
+
+      setTimeout(() => {
+        winEl.classList.remove('picked-win');
+        loseEl.classList.remove('picked-lose');
+        state.quickVotes = {};
+        state.openPickerTarget = null;
+        state.friendPhase = 'guess';
+
+        if (state.roundIndex + 1 >= state.pairs.length) {
           state.isAnimatingPick = false;
-          showArenaPrivacyCurtain(prevIdx, state.currentPlayerIdx);
+          playFinishChime();
+          state.modeResults = {
+            kind: 'friend',
+            scores: [...state.friendScores],
+            roundsLog: [...state.friendRoundsLog],
+            playerCount: state.activePlayerCount,
+          };
+          showView('mode-results');
+          renderModeResultsView();
           return;
         }
-        // All 3 players have voted! Tally majority (always 3-0 or 2-1)
-        const topVotes = state.currentRoundVotes.filter((v) => v.side === 'top').length;
-        const bottomVotes = 3 - topVotes;
-        const majSide = topVotes > bottomVotes ? 'top' : 'bottom';
-        const majWinner = majSide === 'top' ? state.topChoice : state.bottomChoice;
-        const majLoser = majSide === 'top' ? state.bottomChoice : state.topChoice;
-        const majCount = Math.max(topVotes, bottomVotes);
-        const minCount = 3 - majCount;
-        const unanimous = majCount === 3;
 
-        recordLiveVote(state.activeDeck, majWinner, majLoser, 1);
-        state.duelHistory.push({ winner: majWinner, loser: majLoser });
-        state.majorityLog.push({
-          round: state.roundIndex + 1,
-          winner: majWinner,
-          loser: majLoser,
-          majSide,
-          majCount,
-          minCount,
-          unanimous,
-          votes: [...state.currentRoundVotes],
-        });
-
-        if (majSide === 'top') { state.topStreak += 1; state.bottomStreak = 0; }
-        else { state.bottomStreak += 1; state.topStreak = 0; }
-
+        state.roundIndex += 1;
+        if (state.friendHotSeatIdx === -1) {
+          state.friendHotSeatPlayer = state.roundIndex % state.activePlayerCount;
+        }
+        const nextPair = state.pairs[state.roundIndex];
+        state.topChoice = nextPair[0];
+        state.bottomChoice = nextPair[1];
+        renderArena(true, true);
+        prefetchUpcoming(state.pairs, state.roundIndex + 1, 3);
         state.isAnimatingPick = false;
-        showMajorityVerdict(majSide, majWinner, majCount, minCount, state.currentRoundVotes);
-        return;
+      }, 650);
+      return;
+    }
+
+    // 4. 3-Second Blitz reaction timing
+    if (state.gameMode === 'blitz') {
+      stopBlitzTimer();
+      if (!opts.fromTimeout) {
+        const elapsed = Math.min(state.blitzLimitMs, Math.max(80, Date.now() - state.blitzStartTs));
+        state.blitzTimes.push(elapsed);
       }
     }
 
-    // Standard visual pick animation (Solo modes)
+    // Standard visual pick animation (Solo Multi Choice, 40-Round, Picky Solo, Bracket Solo, Blitz)
     winEl.classList.add('picked-win');
     loseEl.classList.add('picked-lose');
     recordLiveVote(state.activeDeck, winner, loser, 1);
@@ -2373,7 +3325,13 @@
         return;
       }
 
-      // Simple 10-Round Choice knockout
+      if (state.gameMode === 'bracket') {
+        state.duelHistory.push({ winner, loser });
+        advanceBracketMatch(winner, loser);
+        return;
+      }
+
+      // Multi Choice & 3-Second Blitz knockout
       state.duelHistory.push({ winner, loser });
       if (side === 'top') { state.topStreak += 1; state.bottomStreak = 0; }
       else { state.bottomStreak += 1; state.topStreak = 0; }
@@ -2385,8 +3343,21 @@
         state.lastTasteMetrics = metrics;
         state.isAnimatingPick = false;
         playFinishChime();
-        showView('results');
-        renderResultsView();
+
+        if (state.gameMode === 'blitz') {
+          state.modeResults = {
+            kind: 'blitz',
+            champion: winner,
+            times: [...state.blitzTimes],
+            timeouts: state.blitzTimeouts,
+            rounds: state.duelHistory.length,
+          };
+          showView('mode-results');
+          renderModeResultsView();
+        } else {
+          showView('results');
+          renderResultsView();
+        }
       } else {
         const challenger = state.roundChoices[state.nextIndex];
         state.nextIndex += 1;
@@ -2400,8 +3371,9 @@
         }
         prefetchUpcoming(state.roundChoices, state.nextIndex, 3);
         state.isAnimatingPick = false;
+        if (state.gameMode === 'blitz') startBlitzRoundClock();
       }
-    }, 240);
+    }, state.gameMode === 'blitz' ? 160 : 240);
   }
 
   function advancePairRound() {
@@ -2431,19 +3403,17 @@
       const myName = ch.activePlayerName || getPlayerName(0);
       ch.completedPlayers.push({ name: myName, picks: myPicksStr });
 
-      // If only 1 player has finished so far (Host just finished), show sleek Share Link hub!
       if (ch.completedPlayers.length === 1) {
         showView('picky-link');
         renderPickyHostShareScreen(ch);
         return;
       }
 
-      // 2+ players have finished! Reconstruct all players' histories & show full Personality Comparison!
       reconstructLinkComparison(deck, pool, ch);
       return;
     }
 
-    // Standard 40-Round Personality or Picky Chooser (Solo / Pass & Play)
+    // Standard 40-Round Personality or Picky Chooser (Solo / Quick-Tap / Pass & Play)
     state.mpReports = Array.from({ length: state.activePlayerCount }, (_, idx) => ({
       playerName: getPlayerName(idx),
       report: analyzePersonality(deck, pool, state.mpHistories[idx] || []),
@@ -2492,9 +3462,7 @@
     nextEl.style.color = color;
 
     document.getElementById('privacy-sub').textContent =
-      state.gameMode === 'majority'
-        ? `Round ${state.roundIndex + 1} of ${state.totalRounds} · Vote secretly. Majority advances.`
-        : `Round ${state.roundIndex + 1} of ${state.totalRounds} · Same pair. Previous picks stay hidden.`;
+      `Round ${state.roundIndex + 1} of ${state.totalRounds} · Same pair. Previous picks stay hidden.`;
 
     document.getElementById('privacy-dots').innerHTML = Array.from({ length: state.activePlayerCount }, (_, i) => {
       const done = i < nextIdx;
@@ -2543,10 +3511,12 @@
     document.getElementById('btn-verdict-next').textContent = isFinal ? 'See Final Results →' : 'Next Round →';
 
     state.pendingVerdictAction = () => {
+      if (!state.verdictVisible) return;
       state.verdictVisible = false;
       banner.classList.add('hidden');
       state.currentPlayerIdx = 0;
       state.currentRoundVotes = [];
+      state.quickVotes = {};
 
       if (isFinal) {
         recordChampionWin(state.activeDeck, majWinner, null);
@@ -2573,16 +3543,38 @@
   }
 
   // =========================================================================
-  // 13. ARENA RENDERER (CLEAN, MINIMALIST, CHOICE-CENTERED)
+  // 13. ARENA RENDERER (CLEAN, MINIMALIST, CHOICE-CENTERED + QUICK NAME-TAP)
   // =========================================================================
-  function renderArenaCard(el, choice, streak, animate) {
+  function renderArenaCard(el, choice, streak, animate, sideKey = 'top') {
     if (!choice) return;
     const [c1, c2] = choice.gradient || PALETTES[0];
     const isPoke = choice.mediaType === 'pokemon';
     const imgHtml = buildArtImgHtml(choice, choice.name, false);
 
-    const showStreak = (state.gameMode === 'multi' || state.gameMode === 'majority') && streak >= 2;
+    const showStreak = (state.gameMode === 'multi' || state.gameMode === 'majority' || state.gameMode === 'blitz') && streak >= 2;
     const streakHtml = showStreak ? `<span class="card-streak">${streak} streak</span>` : '';
+
+    const voters = getArenaVoterIndices();
+    const showQuickBadges = voters.length > 0 || (state.gameMode === 'friend' && state.friendPhase === 'reveal');
+    const badgePlayers = showQuickBadges
+      ? Object.entries(state.quickVotes)
+          .filter(([, vSide]) => vSide === sideKey)
+          .map(([pStr]) => Number(pStr))
+      : [];
+    const badgesHtml = badgePlayers.length
+      ? `<div class="poster-vote-badges">${badgePlayers
+          .map((p) => `<span class="poster-vote-badge" style="background:${PLAYER_COLORS[p % 4].hex};">${esc(getPlayerName(p))}</span>`)
+          .join('')}</div>`
+      : '';
+
+    const isPickerOpen = voters.length > 0 && state.openPickerTarget === sideKey;
+    const promptText =
+      state.gameMode === 'friend'
+        ? `Who thinks ${getPlayerName(state.friendHotSeatPlayer)} picks ${choice.name}?`
+        : `Who picked ${choice.name}?`;
+    const pickerHtml = isPickerOpen ? buildQuickVoteOverlayHtml(sideKey, choice.name, voters, promptText) : '';
+
+    const cueText = voters.length > 0 ? 'Tap to assign name →' : 'Select choice →';
 
     el.innerHTML = `
       <div data-art-id="${esc(choice.id)}" data-art-fit="${isPoke ? 'pokemon' : 'cover'}" class="card-art" style="background: radial-gradient(circle at 50% 35%, ${c1} 0%, ${c2} 85%);">
@@ -2593,10 +3585,12 @@
       </div>
       <div class="card-scrim"></div>
       ${streakHtml}
+      ${badgesHtml}
+      ${pickerHtml}
       <div class="card-label ${state.hideNames ? 'blind' : ''}">
         ${choice.tag ? `<span class="card-tag">${esc(choice.tag)}</span>` : ''}
         <span class="card-title">${esc(choice.name)}</span>
-        <span class="card-cue" aria-hidden="true">Select choice →</span>
+        <span class="card-cue" aria-hidden="true">${cueText}</span>
       </div>`;
 
     el.setAttribute('aria-label', `Choose ${choice.name}`);
@@ -2605,6 +3599,18 @@
       void el.offsetWidth;
       el.classList.add('card-enter');
     }
+
+    if (isPickerOpen) {
+      bindQuickVoteOverlayEvents(
+        el,
+        (pIdx, sKey) => assignArenaQuickVote(pIdx, sKey),
+        () => {
+          state.openPickerTarget = null;
+          renderArena(false, false);
+        }
+      );
+    }
+
     hydrateArtworkForChoice(choice);
   }
 
@@ -2615,21 +3621,69 @@
 
     const counterEl = document.getElementById('arena-counter');
     counterEl.className = `arena-counter tabular ${isFinal ? 'final' : ''}`;
-    counterEl.innerHTML = isFinal
-      ? `Final Round · <strong>${rNum}</strong> / ${total}`
-      : `Round <strong>${rNum}</strong> / ${total}`;
+    if (state.gameMode === 'bracket') {
+      const stageLbl = getBracketRoundLabel(state.bracketQueue.length);
+      counterEl.innerHTML = `${esc(stageLbl)} · <strong>${state.bracketMatchIdx + 1}</strong> / ${state.bracketMatchesInRound}`;
+    } else {
+      counterEl.innerHTML = isFinal
+        ? `Final Round · <strong>${rNum}</strong> / ${total}`
+        : `Round <strong>${rNum}</strong> / ${total}`;
+    }
 
-    document.getElementById('arena-progress-fill').style.width = `${Math.round((rNum / total) * 100)}%`;
+    const pct = state.gameMode === 'bracket'
+      ? Math.round(((state.bracketCompletedMatches + 1) / Math.max(1, state.bracketTotalMatches)) * 100)
+      : Math.round((rNum / total) * 100);
+    document.getElementById('arena-progress-fill').style.width = `${Math.min(100, pct)}%`;
 
-    // Active Player Turn Pill (ONLY when Pass & Play / Majority Wins)
+    // Blitz timer visibility
+    const isBlitz = state.gameMode === 'blitz';
+    document.getElementById('blitz-timer-bar')?.classList.toggle('hidden', !isBlitz);
+    document.getElementById('blitz-clock-pill')?.classList.toggle('hidden', !isBlitz);
+
+    // Quick-Vote Chips vs. Secret-Handoff Turn Pill vs. Hot Seat Banner
+    const voters = getArenaVoterIndices();
     const turnPill = document.getElementById('arena-turn-pill');
-    if (state.activePlayerCount > 1) {
+    const chipsEl = document.getElementById('arena-vote-chips');
+    const hotseatBar = document.getElementById('arena-hotseat-bar');
+
+    if (state.gameMode === 'friend') {
+      const hsName = getPlayerName(state.friendHotSeatPlayer);
+      const hsCol = PLAYER_COLORS[state.friendHotSeatPlayer % 4].hex;
+      turnPill.classList.remove('hidden');
+      turnPill.style.borderColor = `${hsCol}66`;
+      turnPill.innerHTML = `<span class="player-dot" style="background:${hsCol};"></span><span>Hot Seat: <strong style="color:${hsCol};">${esc(hsName)}</strong></span>`;
+    } else if (state.gameMode === 'picky' && state.activePlayerCount > 1 && state.pickySecretHandoff) {
       const c = PLAYER_COLORS[state.currentPlayerIdx % 4].hex;
       turnPill.classList.remove('hidden');
       turnPill.style.borderColor = `${c}55`;
       turnPill.innerHTML = `<span class="player-dot" style="background:${c};"></span><span style="color:${c};">${esc(getPlayerName(state.currentPlayerIdx))}</span><span style="color:var(--text-subtle); font-weight:500;">(${state.currentPlayerIdx + 1}/${state.activePlayerCount})</span>`;
+    } else if (voters.length > 0) {
+      turnPill.classList.add('hidden');
     } else {
       turnPill.classList.add('hidden');
+    }
+
+    if (voters.length > 0) {
+      chipsEl.classList.remove('hidden');
+      chipsEl.innerHTML = voters
+        .map((pIdx) => {
+          const voted = state.quickVotes[pIdx] !== undefined;
+          const col = PLAYER_COLORS[pIdx % 4].hex;
+          return `<span class="vote-status-chip ${voted ? 'voted' : ''}" style="${voted ? `border-color:${col}; background:${col}28; color:${col};` : ''}"><span class="player-dot" style="background:${col};"></span>${esc(getPlayerName(pIdx))}${voted ? ' ✓' : ''}</span>`;
+        })
+        .join('');
+    } else {
+      chipsEl.classList.add('hidden');
+      chipsEl.innerHTML = '';
+    }
+
+    if (state.gameMode === 'friend' && state.friendPhase === 'reveal') {
+      const hsName = getPlayerName(state.friendHotSeatPlayer);
+      const hsCol = PLAYER_COLORS[state.friendHotSeatPlayer % 4].hex;
+      hotseatBar.classList.remove('hidden');
+      hotseatBar.innerHTML = `<span class="player-dot" style="background:${hsCol};"></span><span>All guesses locked — <strong style="color:${hsCol};">${esc(hsName)}</strong>, tap your real pick!</span>`;
+    } else {
+      hotseatBar.classList.add('hidden');
     }
 
     // Custom deck subtle caption
@@ -2646,8 +3700,216 @@
     document.getElementById('icon-eye-open').classList.toggle('hidden', state.hideNames);
     document.getElementById('icon-eye-closed').classList.toggle('hidden', !state.hideNames);
 
-    renderArenaCard(document.getElementById('card-top'), state.topChoice, state.topStreak, animateTop);
-    renderArenaCard(document.getElementById('card-bottom'), state.bottomChoice, state.bottomStreak, animateBottom);
+    renderArenaCard(document.getElementById('card-top'), state.topChoice, state.topStreak, animateTop, 'top');
+    renderArenaCard(document.getElementById('card-bottom'), state.bottomChoice, state.bottomStreak, animateBottom, 'bottom');
+  }
+
+  // =========================================================================
+  // 13B. UNIFIED RESULTS VIEW FOR ALL 6 NEW MODES
+  // =========================================================================
+  function renderModeResultsView() {
+    const res = state.modeResults;
+    const root = document.getElementById('mode-results-content');
+    if (!res || !root) return;
+
+    const actionsHtml = `
+      <div class="action-bar" style="padding-top:6px;">
+        <button id="btn-mr-again" type="button" class="btn btn-primary">Play Again →</button>
+        <button id="btn-mr-standings" type="button" class="btn btn-secondary">Live Standings</button>
+        <button id="btn-mr-setup" type="button" class="btn btn-secondary">Switch Mode</button>
+      </div>`;
+
+    if (res.kind === 'bracket') {
+      const roundsHtml = res.rounds
+        .map(
+          (rd) => `
+          <div class="bracket-round-col">
+            <div class="kicker">${esc(rd.label)}</div>
+            ${rd.matches
+              .map(
+                (m) => `
+                <div class="bracket-match-row">
+                  <span class="bracket-winner">${esc(m.winner.name)}</span>
+                  <span style="font-size:11px; color:var(--text-subtle);">${m.split ? esc(m.split) : 'def.'}</span>
+                  <span class="bracket-loser">${esc(m.loser.name)}</span>
+                </div>`
+              )
+              .join('')}
+          </div>`
+        )
+        .join('');
+
+      root.innerHTML = `
+        <div class="surface champion-bar">
+          <div style="display:flex; align-items:center; gap:14px; min-width:0;">
+            ${buildThumbHtml(res.champion, 'thumb-lg')}
+            <div style="min-width:0;">
+              <div class="kicker kicker-accent">Tournament Champion · ${res.size}-Team Bracket${res.playerCount > 1 ? ' (3P)' : ''}</div>
+              <div class="serif" style="font-size:clamp(26px,4vw,36px); margin-top:2px;">${esc(res.champion.name)}</div>
+              <div style="font-size:12.5px; color:var(--text-muted);">${esc(res.champion.tag || '')}</div>
+            </div>
+          </div>
+        </div>
+        <div class="surface" style="padding:18px 20px;">
+          <div class="kicker" style="margin-bottom:12px;">Bracket Path</div>
+          <div class="bracket-rounds-grid">${roundsHtml}</div>
+        </div>
+        ${actionsHtml}`;
+    } else if (res.kind === 'blind') {
+      const top = res.ranked[0];
+      root.innerHTML = `
+        <div class="surface champion-bar">
+          <div style="display:flex; align-items:center; gap:14px; min-width:0;">
+            ${top ? buildThumbHtml(top, 'thumb-lg') : ''}
+            <div style="min-width:0;">
+              <div class="kicker kicker-accent">Blind Rank · Top ${res.size}</div>
+              <div class="serif" style="font-size:clamp(26px,4vw,36px); margin-top:2px;">#1 ${esc(top?.name || '')}</div>
+              <div style="font-size:12.5px; color:var(--text-muted);">Locked blind with zero takebacks</div>
+            </div>
+          </div>
+        </div>
+        <div class="surface" style="padding:16px 18px; display:flex; flex-direction:column; gap:8px;">
+          ${res.ranked
+            .map(
+              (item, idx) => `
+              <div class="lb-row">
+                <div class="lb-rank ${idx === 0 ? 'top-1' : idx === 1 ? 'top-2' : idx === 2 ? 'top-3' : ''} tabular">#${idx + 1}</div>
+                ${buildThumbHtml(item, 'thumb-sm')}
+                <div class="lb-info">
+                  <div class="lb-name">${esc(item.name)}</div>
+                  <div class="lb-sub">${esc(item.tag || '')}</div>
+                </div>
+              </div>`
+            )
+            .join('')}
+        </div>
+        ${actionsHtml}`;
+    } else if (res.kind === 'quad') {
+      root.innerHTML = `
+        <div class="surface hero-result">
+          <div class="kicker kicker-accent">Keep 1, Cut 3 · ${res.savedList.length} Survivors${res.playerCount > 1 ? ' (3P)' : ''}</div>
+          <h2 class="serif" style="margin:6px 0 4px; font-size:clamp(28px,4.5vw,38px);">Your Chosen Survivors</h2>
+          <p style="margin:0; font-size:13px; color:var(--text-muted);">${res.savedList.length * 3} contenders cut, ${res.savedList.length} saved.</p>
+        </div>
+        <div class="surface" style="padding:16px 18px; display:flex; flex-direction:column; gap:8px;">
+          ${res.savedList
+            .map(
+              (row) => `
+              <div class="lb-row">
+                <div class="lb-rank tabular">R${row.round}</div>
+                ${buildThumbHtml(row.saved, 'thumb-sm')}
+                <div class="lb-info">
+                  <div class="lb-name">${esc(row.saved.name)}</div>
+                  <div class="lb-sub">Cut: ${row.cut.map((c) => esc(c.name)).join(' · ')}</div>
+                </div>
+              </div>`
+            )
+            .join('')}
+        </div>
+        ${actionsHtml}`;
+    } else if (res.kind === 'veto') {
+      root.innerHTML = `
+        <div class="surface champion-bar">
+          <div style="display:flex; align-items:center; gap:14px; min-width:0;">
+            ${buildThumbHtml(res.winner, 'thumb-lg')}
+            <div style="min-width:0;">
+              <div class="kicker kicker-accent">Unanimous Tonight's Pick · ${res.playerCount}P Veto</div>
+              <div class="serif" style="font-size:clamp(26px,4vw,36px); margin-top:2px;">${esc(res.winner.name)}</div>
+              <div style="font-size:12.5px; color:var(--text-muted);">Survived all ${res.vetoLog.length} vetoes!</div>
+            </div>
+          </div>
+        </div>
+        <div class="surface" style="padding:16px 18px; display:flex; flex-direction:column; gap:8px;">
+          <div class="kicker" style="margin-bottom:4px;">Veto History</div>
+          ${res.vetoLog
+            .map((entry, idx) => {
+              const col = PLAYER_COLORS[entry.playerIdx % 4].hex;
+              return `
+                <div class="lb-row">
+                  <div class="lb-rank tabular">#${idx + 1}</div>
+                  ${buildThumbHtml(entry.choice, 'thumb-sm')}
+                  <div class="lb-info">
+                    <div class="lb-name">${esc(entry.choice.name)}</div>
+                    <div class="lb-sub" style="color:${col};">Vetoed by ${esc(getPlayerName(entry.playerIdx))}</div>
+                  </div>
+                </div>`;
+            })
+            .join('')}
+        </div>
+        ${actionsHtml}`;
+    } else if (res.kind === 'blitz') {
+      const avgMs = res.times.length ? Math.round(res.times.reduce((a, b) => a + b, 0) / res.times.length) : 1500;
+      const fastestMs = res.times.length ? Math.min(...res.times) : 0;
+      const grade = avgMs < 900 && res.timeouts === 0 ? 'S' : avgMs < 1350 && res.timeouts <= 1 ? 'A' : avgMs < 1900 ? 'B' : 'C';
+      const title =
+        grade === 'S' ? 'Lightning Instinct' : grade === 'A' ? 'Sharp Gut Reflex' : grade === 'B' ? 'Steady Thinker' : 'Overthinker';
+
+      root.innerHTML = `
+        <div class="surface champion-bar">
+          <div style="display:flex; align-items:center; gap:14px; min-width:0;">
+            ${buildThumbHtml(res.champion, 'thumb-lg')}
+            <div style="min-width:0;">
+              <div class="kicker kicker-accent">3-Second Blitz Champion</div>
+              <div class="serif" style="font-size:clamp(26px,4vw,36px); margin-top:2px;">${esc(res.champion.name)}</div>
+              <div style="font-size:12.5px; color:var(--text-muted);">${esc(title)} · ${res.rounds} rounds</div>
+            </div>
+          </div>
+          <div class="blitz-grade-badge">${grade}</div>
+        </div>
+        <div class="metrics-grid">
+          <div class="metric-box"><div class="metric-label">Avg Speed</div><div class="metric-num tabular">${(avgMs / 1000).toFixed(2)}s</div><div class="metric-cap">Per decision</div></div>
+          <div class="metric-box"><div class="metric-label">Fastest Pick</div><div class="metric-num tabular">${(fastestMs / 1000).toFixed(2)}s</div><div class="metric-cap">Pure reflex</div></div>
+          <div class="metric-box"><div class="metric-label">Timeouts</div><div class="metric-num tabular">${res.timeouts}</div><div class="metric-cap">Out of ${res.rounds}</div></div>
+          <div class="metric-box"><div class="metric-label">Grade</div><div class="metric-num">${grade}</div><div class="metric-cap">${esc(title)}</div></div>
+        </div>
+        ${actionsHtml}`;
+    } else if (res.kind === 'friend') {
+      const totalR = res.roundsLog.length;
+      const leaderboard = Array.from({ length: res.playerCount }, (_, pIdx) => {
+        const guessOpportunities = res.roundsLog.filter((r) => r.hotSeatIdx !== pIdx).length;
+        const pts = res.scores[pIdx] || 0;
+        const acc = guessOpportunities > 0 ? Math.round((pts / guessOpportunities) * 100) : 0;
+        return { pIdx, name: getPlayerName(pIdx), pts, guessOpportunities, acc };
+      })
+        .filter((e) => e.guessOpportunities > 0)
+        .sort((a, b) => b.pts - a.pts || b.acc - a.acc);
+
+      const topFriend = leaderboard[0];
+      root.innerHTML = `
+        <div class="surface hero-result">
+          <div class="kicker kicker-accent">Know Your Friend · ${totalR} Rounds</div>
+          <h2 class="serif" style="margin:6px 0 4px; font-size:clamp(28px,4.5vw,40px);">
+            ${topFriend ? `${esc(topFriend.name)} Wins Telepathy!` : 'Squad Complete!'}
+          </h2>
+          <p style="margin:0; font-size:13px; color:var(--text-muted);">
+            ${topFriend ? `${topFriend.pts}/${topFriend.guessOpportunities} predictions right (${topFriend.acc}% accuracy)` : ''}
+          </p>
+        </div>
+        <div class="surface" style="padding:16px 18px; display:flex; flex-direction:column; gap:8px;">
+          <div class="kicker" style="margin-bottom:4px;">Friendship Leaderboard</div>
+          ${leaderboard
+            .map((e, i) => {
+              const col = PLAYER_COLORS[e.pIdx % 4].hex;
+              return `
+                <div class="lb-row">
+                  <div class="lb-rank ${i === 0 ? 'top-1' : i === 1 ? 'top-2' : ''} tabular">#${i + 1}</div>
+                  <span class="player-dot" style="background:${col}; width:12px; height:12px;"></span>
+                  <div class="lb-info">
+                    <div class="lb-name">${esc(e.name)}</div>
+                    <div class="lb-sub">${e.pts} / ${e.guessOpportunities} correct guesses</div>
+                  </div>
+                  <div class="lb-score tabular" style="color:${col};">${e.acc}%</div>
+                </div>`;
+            })
+            .join('')}
+        </div>
+        ${actionsHtml}`;
+    }
+
+    document.getElementById('btn-mr-again')?.addEventListener('click', () => { playTone(500); startCurrentGame({ forceFresh: true }); });
+    document.getElementById('btn-mr-standings')?.addEventListener('click', () => { showView('standings'); renderLiveStandings(); });
+    document.getElementById('btn-mr-setup')?.addEventListener('click', openSetupModal);
+    observeArtworkSlots(root);
   }
 
   // =========================================================================
@@ -3516,7 +4778,19 @@
       repeatPrevious: state.repeatPrevious,
       pickyPlayStyle: state.pickyPlayStyle,
       pickyPlayerCount: state.pickyPlayerCount,
+      pickySecretHandoff: state.pickySecretHandoff,
       ymnPlayerCount: state.ymnPlayerCount,
+      bracketSize: state.bracketSize,
+      bracketPlayerCount: state.bracketPlayerCount,
+      blindSize: state.blindSize,
+      quadRounds: state.quadRounds,
+      quadPlayerCount: state.quadPlayerCount,
+      vetoPoolSize: state.vetoPoolSize,
+      vetoPlayerCount: state.vetoPlayerCount,
+      blitzRounds: state.blitzRounds,
+      friendRounds: state.friendRounds,
+      friendPlayerCount: state.friendPlayerCount,
+      friendHotSeatIdx: state.friendHotSeatIdx,
     };
     renderSetupModal();
     document.getElementById('modal-setup').classList.remove('hidden');
@@ -3571,7 +4845,7 @@
       subWrap.classList.add('hidden');
     }
 
-    // 3. Game Modes
+    // 3. All 11 Game Modes
     const modeGrid = document.getElementById('setup-mode-grid');
     modeGrid.innerHTML = GAME_MODES.map(
       (m) => `
@@ -3588,9 +4862,9 @@
       });
     });
 
-    // 4. Contextual Options Box (for Multi Choice, Picky Chooser, Majority Wins, Yeah·Meh·Nah)
+    // 4. Contextual Options Box
     const cfgBox = document.getElementById('setup-config-box');
-    const needsConfig = ['multi', 'picky', 'majority', 'ymn'].includes(d.gameMode);
+    const needsConfig = d.gameMode !== 'personality40';
     if (!needsConfig) {
       cfgBox.classList.add('hidden');
       cfgBox.innerHTML = '';
@@ -3598,18 +4872,56 @@
       cfgBox.classList.remove('hidden');
       const parts = [];
 
-      const countOptions = d.gameMode === 'multi' ? [10, 20, 30, 40, 50] : [10, 20, 30, 40];
-      const activeCount = d.gameMode === 'multi' ? d.multiChoiceCount : d.choiceCount;
-      const countHint =
-        d.gameMode === 'multi' ? 'Choices in your solo bracket' :
-        d.gameMode === 'ymn' ? 'Trios per session' :
-        d.gameMode === 'majority' ? 'Contenders in bracket' :
-        'Head-to-head rounds';
+      // Count selector per mode
+      let countLabel = 'Number of Choices';
+      let countHint = 'Head-to-head rounds';
+      let countOptions = [10, 20, 30, 40];
+      let activeCount = d.choiceCount;
+
+      if (d.gameMode === 'multi') {
+        countOptions = [10, 20, 30, 40, 50];
+        activeCount = d.multiChoiceCount;
+        countHint = 'Choices in your solo bracket';
+      } else if (d.gameMode === 'ymn') {
+        countHint = 'Trios per session';
+      } else if (d.gameMode === 'majority') {
+        countHint = 'Contenders in 3P knockout';
+      } else if (d.gameMode === 'bracket') {
+        countLabel = 'Bracket Size';
+        countHint = 'Single-elimination tournament contenders';
+        countOptions = [8, 16, 32];
+        activeCount = d.bracketSize;
+      } else if (d.gameMode === 'blind') {
+        countLabel = 'Rank Slots';
+        countHint = 'Lock each mystery poster into #1–#5 or #1–#10';
+        countOptions = [5, 10];
+        activeCount = d.blindSize;
+      } else if (d.gameMode === 'quad') {
+        countLabel = 'Showdown Rounds';
+        countHint = '4 posters per round — keep 1, cut 3';
+        countOptions = [5, 10, 15, 20];
+        activeCount = d.quadRounds;
+      } else if (d.gameMode === 'veto') {
+        countLabel = 'Starting Pool';
+        countHint = 'Veto posters until 1 unanimous pick survives';
+        countOptions = [8, 12, 16];
+        activeCount = d.vetoPoolSize;
+      } else if (d.gameMode === 'blitz') {
+        countLabel = 'Blitz Rounds';
+        countHint = '3 seconds per pick — pure gut instinct';
+        countOptions = [10, 20, 30];
+        activeCount = d.blitzRounds;
+      } else if (d.gameMode === 'friend') {
+        countLabel = 'Prediction Rounds';
+        countHint = 'Friends guess the Hot Seat player\'s favorite';
+        countOptions = [5, 10, 15];
+        activeCount = d.friendRounds;
+      }
 
       parts.push(`
         <div class="config-row">
           <div>
-            <div class="config-label">Number of Choices</div>
+            <div class="config-label">${countLabel}</div>
             <div class="config-hint">${countHint}</div>
           </div>
           <div class="segmented">
@@ -3628,14 +4940,14 @@
           <button type="button" id="btn-draft-repeat" class="toggle-switch ${d.repeatPrevious ? 'on' : ''}" aria-label="Repeat previous choices"></button>
         </div>`);
 
-      // Picky Chooser: Solo / Pass & Play / Send Link + 2-4 Players
+      // Picky Chooser: Solo / Quick-Tap / Send Link + 2-4 Players + Optional Secret Handoff
       if (d.gameMode === 'picky') {
         parts.push(`
           <div class="divider-line"></div>
           <div class="config-row">
             <div>
               <div class="config-label">Play Style</div>
-              <div class="config-hint">Blind turns during each round for Pass &amp; Play</div>
+              <div class="config-hint">Tap a poster and choose a player name — zero handoff friction</div>
             </div>
             <div class="segmented">
               <button type="button" data-draft-pstyle="solo" class="seg-btn ${d.pickyPlayStyle === 'solo' ? 'active' : ''}">1 Player</button>
@@ -3655,7 +4967,16 @@
         }
 
         if (d.pickyPlayStyle === 'pass') {
-          parts.push(buildPlayerNamesGridHtml(d.pickyPlayerCount));
+          parts.push(`
+            <div class="config-row">
+              <div>
+                <div class="config-label">Secret Handoff Curtain</div>
+                <div class="config-hint">Off = click poster &amp; pick name; On = hide picks between turns</div>
+              </div>
+              <button type="button" id="btn-draft-secret" class="toggle-switch ${d.pickySecretHandoff ? 'on' : ''}" aria-label="Secret handoff curtain"></button>
+            </div>
+            <div class="config-label" style="margin-top:2px;">Edit Player Names</div>
+            ${buildPlayerNamesGridHtml(d.pickyPlayerCount)}`);
         } else if (d.pickyPlayStyle === 'link') {
           parts.push(`
             <div class="player-name-field">
@@ -3665,15 +4986,15 @@
         }
       }
 
-      // Majority Wins: 3 Players names
+      // Majority Wins: 3 Players names (Click poster -> pick 1 of 3 names)
       if (d.gameMode === 'majority') {
         parts.push(`
           <div class="divider-line"></div>
-          <div class="config-label">3 Players (Pass &amp; Play)</div>
+          <div class="config-label">Edit 3 Player Names (Tap Poster → Pick Name)</div>
           ${buildPlayerNamesGridHtml(3)}`);
       }
 
-      // Yeah · Meh · Nah: optional 1-4 players
+      // Yeah · Meh · Nah: 1-4 players
       if (d.gameMode === 'ymn') {
         parts.push(`
           <div class="divider-line"></div>
@@ -3683,7 +5004,79 @@
               ${[1, 2, 3, 4].map((p) => `<button type="button" data-draft-ymnp="${p}" class="seg-btn ${d.ymnPlayerCount === p ? 'active' : ''}">${p}P</button>`).join('')}
             </div>
           </div>`);
-        if (d.ymnPlayerCount > 1) parts.push(buildPlayerNamesGridHtml(d.ymnPlayerCount));
+        if (d.ymnPlayerCount > 1) parts.push(`<div class="config-label">Edit Player Names</div>${buildPlayerNamesGridHtml(d.ymnPlayerCount)}`);
+      }
+
+      // Knockout Bracket: 1P Solo or 3P Quick Name-Tap
+      if (d.gameMode === 'bracket') {
+        parts.push(`
+          <div class="divider-line"></div>
+          <div class="config-row">
+            <div>
+              <div class="config-label">Players</div>
+              <div class="config-hint">Solo or 3-player Quick Name-Tap majority</div>
+            </div>
+            <div class="segmented">
+              <button type="button" data-draft-brkp="1" class="seg-btn ${d.bracketPlayerCount === 1 ? 'active' : ''}">1P Solo</button>
+              <button type="button" data-draft-brkp="3" class="seg-btn ${d.bracketPlayerCount === 3 ? 'active' : ''}">3P Quick-Tap</button>
+            </div>
+          </div>`);
+        if (d.bracketPlayerCount === 3) parts.push(`<div class="config-label">Edit 3 Player Names</div>${buildPlayerNamesGridHtml(3)}`);
+      }
+
+      // Keep 1, Cut 3: 1P Solo or 3P Quick Name-Tap
+      if (d.gameMode === 'quad') {
+        parts.push(`
+          <div class="divider-line"></div>
+          <div class="config-row">
+            <div>
+              <div class="config-label">Players</div>
+              <div class="config-hint">Solo or 3-player Quick Name-Tap voting</div>
+            </div>
+            <div class="segmented">
+              <button type="button" data-draft-quadp="1" class="seg-btn ${d.quadPlayerCount === 1 ? 'active' : ''}">1P Solo</button>
+              <button type="button" data-draft-quadp="3" class="seg-btn ${d.quadPlayerCount === 3 ? 'active' : ''}">3P Quick-Tap</button>
+            </div>
+          </div>`);
+        if (d.quadPlayerCount === 3) parts.push(`<div class="config-label">Edit 3 Player Names</div>${buildPlayerNamesGridHtml(3)}`);
+      }
+
+      // Movie-Night Veto: 2-4 Players + Names
+      if (d.gameMode === 'veto') {
+        parts.push(`
+          <div class="divider-line"></div>
+          <div class="config-row">
+            <div class="config-label">Players</div>
+            <div class="segmented">
+              ${[2, 3, 4].map((p) => `<button type="button" data-draft-vetop="${p}" class="seg-btn ${d.vetoPlayerCount === p ? 'active' : ''}">${p}P</button>`).join('')}
+            </div>
+          </div>
+          <div class="config-label">Edit Player Names</div>
+          ${buildPlayerNamesGridHtml(d.vetoPlayerCount)}`);
+      }
+
+      // Know Your Friend: 2-4 Players + Hot Seat + Names
+      if (d.gameMode === 'friend') {
+        parts.push(`
+          <div class="divider-line"></div>
+          <div class="config-row">
+            <div class="config-label">Players</div>
+            <div class="segmented">
+              ${[2, 3, 4].map((p) => `<button type="button" data-draft-frp="${p}" class="seg-btn ${d.friendPlayerCount === p ? 'active' : ''}">${p}P</button>`).join('')}
+            </div>
+          </div>
+          <div class="config-row">
+            <div>
+              <div class="config-label">Hot Seat Player</div>
+              <div class="config-hint">Whose taste is everyone predicting?</div>
+            </div>
+            <div class="segmented">
+              <button type="button" data-draft-hs="-1" class="seg-btn ${d.friendHotSeatIdx === -1 ? 'active' : ''}">Rotate</button>
+              ${Array.from({ length: d.friendPlayerCount }, (_, i) => `<button type="button" data-draft-hs="${i}" class="seg-btn ${d.friendHotSeatIdx === i ? 'active' : ''}">P${i + 1}</button>`).join('')}
+            </div>
+          </div>
+          <div class="config-label">Edit Player Names</div>
+          ${buildPlayerNamesGridHtml(d.friendPlayerCount)}`);
       }
 
       cfgBox.innerHTML = parts.join('');
@@ -3692,6 +5085,12 @@
         b.addEventListener('click', () => {
           const val = Number(b.dataset.draftCount);
           if (d.gameMode === 'multi') d.multiChoiceCount = val;
+          else if (d.gameMode === 'bracket') d.bracketSize = val;
+          else if (d.gameMode === 'blind') d.blindSize = val;
+          else if (d.gameMode === 'quad') d.quadRounds = val;
+          else if (d.gameMode === 'veto') d.vetoPoolSize = val;
+          else if (d.gameMode === 'blitz') d.blitzRounds = val;
+          else if (d.gameMode === 'friend') d.friendRounds = val;
           else d.choiceCount = val;
           playTone(480);
           renderSetupModal();
@@ -3702,6 +5101,11 @@
         playTone(d.repeatPrevious ? 520 : 400);
         renderSetupModal();
       });
+      cfgBox.querySelector('#btn-draft-secret')?.addEventListener('click', () => {
+        d.pickySecretHandoff = !d.pickySecretHandoff;
+        playTone(d.pickySecretHandoff ? 520 : 400);
+        renderSetupModal();
+      });
       cfgBox.querySelectorAll('[data-draft-pstyle]').forEach((b) =>
         b.addEventListener('click', () => { d.pickyPlayStyle = b.dataset.draftPstyle; playTone(480); renderSetupModal(); })
       );
@@ -3710,6 +5114,26 @@
       );
       cfgBox.querySelectorAll('[data-draft-ymnp]').forEach((b) =>
         b.addEventListener('click', () => { d.ymnPlayerCount = Number(b.dataset.draftYmnp); playTone(480); renderSetupModal(); })
+      );
+      cfgBox.querySelectorAll('[data-draft-brkp]').forEach((b) =>
+        b.addEventListener('click', () => { d.bracketPlayerCount = Number(b.dataset.draftBrkp); playTone(480); renderSetupModal(); })
+      );
+      cfgBox.querySelectorAll('[data-draft-quadp]').forEach((b) =>
+        b.addEventListener('click', () => { d.quadPlayerCount = Number(b.dataset.draftQuadp); playTone(480); renderSetupModal(); })
+      );
+      cfgBox.querySelectorAll('[data-draft-vetop]').forEach((b) =>
+        b.addEventListener('click', () => { d.vetoPlayerCount = Number(b.dataset.draftVetop); playTone(480); renderSetupModal(); })
+      );
+      cfgBox.querySelectorAll('[data-draft-frp]').forEach((b) =>
+        b.addEventListener('click', () => {
+          d.friendPlayerCount = Number(b.dataset.draftFrp);
+          if (d.friendHotSeatIdx >= d.friendPlayerCount) d.friendHotSeatIdx = 0;
+          playTone(480);
+          renderSetupModal();
+        })
+      );
+      cfgBox.querySelectorAll('[data-draft-hs]').forEach((b) =>
+        b.addEventListener('click', () => { d.friendHotSeatIdx = Number(b.dataset.draftHs); playTone(480); renderSetupModal(); })
       );
       cfgBox.querySelectorAll('[data-name-idx]').forEach((inp) => {
         inp.addEventListener('input', (e) => {
@@ -3746,7 +5170,19 @@
     state.repeatPrevious = d.repeatPrevious;
     state.pickyPlayStyle = d.pickyPlayStyle;
     state.pickyPlayerCount = d.pickyPlayerCount;
+    state.pickySecretHandoff = d.pickySecretHandoff;
     state.ymnPlayerCount = d.ymnPlayerCount;
+    state.bracketSize = d.bracketSize;
+    state.bracketPlayerCount = d.bracketPlayerCount;
+    state.blindSize = d.blindSize;
+    state.quadRounds = d.quadRounds;
+    state.quadPlayerCount = d.quadPlayerCount;
+    state.vetoPoolSize = d.vetoPoolSize;
+    state.vetoPlayerCount = d.vetoPlayerCount;
+    state.blitzRounds = d.blitzRounds;
+    state.friendRounds = d.friendRounds;
+    state.friendPlayerCount = d.friendPlayerCount;
+    state.friendHotSeatIdx = d.friendHotSeatIdx;
     closeSetupModal();
     playTone(540);
     startCurrentGame({ deck: cat, subFilter: d.subFilter });
@@ -3755,8 +5191,30 @@
   // =========================================================================
   // 19. SETTINGS, SHARED & CREATOR
   // =========================================================================
+  function renderSettingsPlayerNames() {
+    const host = document.getElementById('settings-player-names');
+    if (!host) return;
+    host.innerHTML = Array.from({ length: 4 }, (_, idx) => `
+      <div class="player-name-field">
+        <span class="player-dot" style="background:${PLAYER_COLORS[idx % 4].hex};"></span>
+        <input type="text" maxlength="16" data-settings-name="${idx}" value="${esc(getPlayerName(idx))}" placeholder="Player ${idx + 1}" aria-label="Player ${idx + 1} name" />
+      </div>`).join('');
+
+    host.querySelectorAll('[data-settings-name]').forEach((inp) => {
+      inp.addEventListener('input', (e) => {
+        state.playerNames[Number(inp.dataset.settingsName)] = e.target.value;
+        saveLocalState();
+        // Live-update any active multiplayer view immediately
+        if (state.view === 'arena') renderArena(false, false);
+        else if (state.view === 'quad') renderQuadView();
+        else if (state.view === 'veto') renderVetoView();
+      });
+    });
+  }
+
   function renderSettingsUI() {
     renderThemeMenus();
+    renderSettingsPlayerNames();
     document.querySelectorAll('[data-layout-opt]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.layoutOpt === state.layoutMode);
     });
@@ -3956,9 +5414,22 @@
     document.getElementById('modal-setup').addEventListener('click', (e) => { if (e.target.id === 'modal-setup') closeSetupModal(); });
     document.getElementById('btn-setup-start').addEventListener('click', applySetupAndStart);
 
-    // Arena
-    document.getElementById('card-top').addEventListener('click', () => handleArenaPick('top'));
-    document.getElementById('card-bottom').addEventListener('click', () => handleArenaPick('bottom'));
+    // Arena (ignore clicks inside inline quick-vote name picker overlay)
+    const bindArenaCardTrigger = (el, side) => {
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('.quick-vote-overlay')) return;
+        handleArenaPick(side);
+      });
+      el.addEventListener('keydown', (e) => {
+        if (e.target.closest('.quick-vote-overlay')) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleArenaPick(side);
+        }
+      });
+    };
+    bindArenaCardTrigger(document.getElementById('card-top'), 'top');
+    bindArenaCardTrigger(document.getElementById('card-bottom'), 'bottom');
     document.getElementById('btn-arena-blind').addEventListener('click', () => {
       state.hideNames = !state.hideNames;
       saveLocalState();
@@ -3992,6 +5463,14 @@
       const tag = document.activeElement?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
+      if (e.key === 'Escape' && state.openPickerTarget !== null) {
+        state.openPickerTarget = null;
+        if (state.view === 'arena') renderArena(false, false);
+        else if (state.view === 'quad') renderQuadView();
+        else if (state.view === 'veto') renderVetoView();
+        return;
+      }
+
       if (state.view === 'arena') {
         if (state.privacyVisible && (e.key === 'Enter' || e.key === ' ')) {
           e.preventDefault();
@@ -4005,6 +5484,17 @@
         }
         if (e.key === '1' || e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); handleArenaPick('top'); }
         else if (e.key === '2' || e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); handleArenaPick('bottom'); }
+      } else if (state.view === 'quad' && state.activePlayerCount === 1) {
+        if (['1', '2', '3', '4'].includes(e.key)) {
+          e.preventDefault();
+          finalizeQuadRound(Number(e.key) - 1);
+        }
+      } else if (state.view === 'blind') {
+        const k = e.key === '0' ? 9 : Number(e.key) - 1;
+        if (Number.isInteger(k) && k >= 0 && k < state.blindSlots.length) {
+          e.preventDefault();
+          placeBlindRankSlot(k);
+        }
       }
     });
 
