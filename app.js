@@ -1988,6 +1988,7 @@
   // =========================================================================
   function showView(name) {
     state.view = name;
+    document.body.dataset.view = name;
     const views = ['arena', 'ymn', 'picky-link', 'results', 'personality', 'ymn-results', 'standings', 'creator'];
     views.forEach((v) => {
       document.getElementById(`view-${v}`).classList.toggle('hidden', v !== name);
@@ -2593,8 +2594,9 @@
       <div class="card-scrim"></div>
       ${streakHtml}
       <div class="card-label ${state.hideNames ? 'blind' : ''}">
-        <span class="card-title">${esc(choice.name)}</span>
         ${choice.tag ? `<span class="card-tag">${esc(choice.tag)}</span>` : ''}
+        <span class="card-title">${esc(choice.name)}</span>
+        <span class="card-cue" aria-hidden="true">Select choice →</span>
       </div>`;
 
     el.setAttribute('aria-label', `Choose ${choice.name}`);
