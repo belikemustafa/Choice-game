@@ -118,7 +118,31 @@
       short: 'Know Friend',
       desc: 'One player in the Hot Seat while 2–4 friends predict their pick using Quick Name-Tap.',
     },
+    {
+      id: 'tier',
+      label: 'Tier List',
+      short: 'Tier List',
+      desc: 'Rank choices into S–D tiers (add SSS, SS, E, F & Best / Mid / Bad labels). One by one or all at once.',
+    },
   ];
+
+  const TIER_ORDER = ['SSS', 'SS', 'S', 'A', 'B', 'C', 'D', 'E', 'F'];
+  const TIER_COLORS = {
+    SSS: '#ff4d6d',
+    SS: '#ff6b6b',
+    S: '#ff7f50',
+    A: '#ffaa4c',
+    B: '#facc15',
+    C: '#4ade80',
+    D: '#38bdf8',
+    E: '#818cf8',
+    F: '#94a3b8',
+  };
+  const TIER_PRESETS = {
+    classic: { SSS: 'SSS', SS: 'SS', S: 'S', A: 'A', B: 'B', C: 'C', D: 'D', E: 'E', F: 'F' },
+    vibe: { SSS: 'GOAT', SS: 'Peak', S: 'Best', A: 'Great', B: 'Good', C: 'Mid', D: 'Meh', E: 'Bad', F: 'Trash' },
+    cinema: { SSS: 'All-Timer', SS: 'Masterpiece', S: 'Must Watch', A: 'Awesome', B: 'Solid', C: 'Mid', D: 'Pass', E: 'Skip', F: 'Awful' },
+  };
 
   function stableHash(str) {
     let h = 2166136261;
@@ -172,7 +196,7 @@
       seedTotalPlays: 12480,
       subFilters: [
         { id: 'all', label: 'All Movies' },
-        { id: 'global', label: 'Global (700)', groups: ['global'] },
+        { id: 'global', label: 'Global (1000)', groups: ['global'] },
         { id: 'kannada', label: 'Kannada (100)', groups: ['kannada'] },
         { id: 'hindi', label: 'Hindi (100)', groups: ['hindi'] },
         { id: 'south-india', label: 'South India incl. Kannada (200)', groups: ['kannada', 'south-india'] },
@@ -1168,9 +1192,10 @@
     view: 'arena', // 'arena' | 'ymn' | 'picky-link' | 'results' | 'personality' | 'ymn-results' | 'standings' | 'creator'
     activeDeck: null,
     activeSubFilter: 'all',
+    poolScope: 'all',      // 'all' | 'popular'
 
     // Active Game Mode & Configurable Options
-    gameMode: 'multi',     // 'multi' | 'personality40' | 'picky' | 'majority' | 'ymn' | 'bracket' | 'blind' | 'quad' | 'veto' | 'blitz' | 'friend'
+    gameMode: 'multi',     // 'multi' | 'personality40' | 'picky' | 'majority' | 'ymn' | 'bracket' | 'blind' | 'quad' | 'veto' | 'blitz' | 'friend' | 'tier'
     multiChoiceCount: 10,  // 10 | 20 | 30 | 40 | 50 (for Multi Choice)
     choiceCount: 20,       // 10 | 20 | 30 | 40 (for picky, majority, ymn)
     repeatPrevious: false,
@@ -1189,6 +1214,11 @@
     friendRounds: 10,       // 5 | 10 | 15
     friendPlayerCount: 3,   // 2 | 3 | 4
     friendHotSeatIdx: 0,    // 0..3 or -1 for rotating
+    tierCount: 20,          // 10 | 20 | 30 | 40 | 50
+    tierViewMode: 'single', // 'single' | 'all'
+    tierExtras: { SSS: false, SS: false, E: false, F: false },
+    tierPreset: 'classic',  // 'classic' | 'vibe' | 'cinema' | 'custom'
+    tierCustomLabels: { ...TIER_PRESETS.classic },
     playerNames: ['Player 1', 'Player 2', 'Player 3', 'Player 4'],
 
     // Quick Name-Tap State (zero-permission multiplayer voting on posters)
@@ -1288,6 +1318,13 @@
     friendScores: [],        // points per playerIdx
     friendRoundsLog: [],     // [{ pair, hotSeatIdx, actualSide, guesses }]
 
+    // Tier List State
+    tierItems: [],
+    tierBuckets: {},         // { [tierCode]: choice[] }
+    tierUnrankedIds: [],     // choice.id[]
+    tierSelectedId: null,    // choice.id | null
+    tierUndoStack: [],       // [{ itemId, from, to }]
+
     // Unified Mode Results Payload
     modeResults: null,
 
@@ -1385,6 +1422,9 @@
         if (Array.isArray(parsed.settings.playerNames) && parsed.settings.playerNames.length === 4) {
           state.playerNames = parsed.settings.playerNames.map((n, i) => String(n || '').trim() || `Player ${i + 1}`);
         }
+        if (parsed.settings.poolScope === 'all' || parsed.settings.poolScope === 'popular') {
+          state.poolScope = parsed.settings.poolScope;
+        }
       }
     } catch (_) {}
   }
@@ -1403,6 +1443,7 @@
             layoutMode: state.layoutMode,
             theme: state.theme,
             playerNames: state.playerNames,
+            poolScope: state.poolScope,
           },
         })
       );
@@ -1482,13 +1523,62 @@
   // =========================================================================
   // 6. FILTERING, LEADERBOARD & PERSONALITY ANALYSIS ENGINE
   // =========================================================================
-  function getFilteredPool(deck, subFilter = 'all') {
+  function getFilteredPool(deck, subFilter = 'all', scope = state.poolScope) {
     if (!deck || !Array.isArray(deck.choices)) return [];
-    if (!subFilter || subFilter === 'all' || deck.isCustom) return deck.choices;
-    const sf = (deck.subFilters || []).find((f) => f.id === subFilter);
-    const allowedGroups = sf?.groups || [subFilter];
-    const filtered = deck.choices.filter((c) => allowedGroups.includes(c.group));
-    return filtered.length >= 2 ? filtered : deck.choices;
+    let basePool = deck.choices;
+    if (subFilter && subFilter !== 'all' && !deck.isCustom) {
+      const sf = (deck.subFilters || []).find((f) => f.id === subFilter);
+      const allowedGroups = sf?.groups || [subFilter];
+      const filtered = deck.choices.filter((c) => allowedGroups.includes(c.group));
+      basePool = filtered.length >= 2 ? filtered : deck.choices;
+    }
+
+    if (scope !== 'popular' || deck.isCustom) return basePool;
+
+    // Curated "Only Popular" top iconic slices per category & filter
+    const sub = subFilter || 'all';
+    if (deck.id === 'movies') {
+      if (sub === 'all' || sub === 'global') {
+        const globalList = deck.choices.filter((c) => c.group === 'global');
+        return (globalList.length ? globalList : basePool).slice(0, 300);
+      }
+      if (sub === 'kannada' || sub === 'hindi') return basePool.slice(0, 50);
+      if (sub === 'south-india') return basePool.slice(0, 100);
+      return basePool.slice(0, 300);
+    }
+    if (deck.id === 'pokemon') {
+      if (sub === 'all') {
+        const iconic = deck.choices.filter((c) => c.group !== 'pokedex');
+        return (iconic.length >= 100 ? iconic : basePool).slice(0, 200);
+      }
+      return basePool.slice(0, Math.min(basePool.length, 60));
+    }
+    if (deck.id === 'actors') {
+      if (sub === 'all') return basePool.slice(0, 150);
+      if (sub === 'global') return basePool.slice(0, 120);
+      if (sub === 'kannada' || sub === 'hindi') return basePool.slice(0, 40);
+      if (sub === 'south-india') return basePool.slice(0, 80);
+    }
+    if (deck.id === 'anime') return basePool.slice(0, 80);
+    if (deck.id === 'tv-serials') return basePool.slice(0, 75);
+    if (deck.id === 'comfort-foods') return basePool.slice(0, sub === 'all' ? 100 : 40);
+    if (deck.id === 'cricketers' || deck.id === 'footballers') return basePool.slice(0, sub === 'all' ? 60 : 35);
+
+    return basePool.slice(0, Math.max(15, Math.min(basePool.length, Math.round(basePool.length * 0.5))));
+  }
+
+  function getPopularScopeDescription(deck, subFilter = 'all', scope = 'all') {
+    const fullCnt = getFilteredPool(deck, subFilter, 'all').length;
+    const popCnt = getFilteredPool(deck, subFilter, 'popular').length;
+    const sub = subFilter || 'all';
+    let popLabel = `Top ${popCnt.toLocaleString()} popular picks`;
+    if (deck.id === 'movies' && (sub === 'all' || sub === 'global')) {
+      popLabel = `IMDb Top ${popCnt} iconic movies`;
+    } else if (deck.id === 'pokemon' && sub === 'all') {
+      popLabel = `Top ${popCnt} fan-favorite Pokémon`;
+    }
+    if (scope === 'popular') return `Playing ${popLabel} (out of ${fullCnt.toLocaleString()})`;
+    return `Playing all ${fullCnt.toLocaleString()} · Switch for ${popLabel}`;
   }
 
   function getDeckTotalVotes(deck) {
@@ -1791,7 +1881,7 @@
       return out.slice(0, count);
     }
 
-    const poolKey = `${deck.id}::${subFilter}`;
+    const poolKey = `${deck.id}::${subFilter}::${state.poolScope}`;
     if (!state.seenByPoolKey[poolKey]) state.seenByPoolKey[poolKey] = new Set();
     const seen = state.seenByPoolKey[poolKey];
 
@@ -2102,6 +2192,7 @@
       'quad',
       'blind',
       'veto',
+      'tier',
       'picky-link',
       'results',
       'personality',
@@ -2123,9 +2214,10 @@
   function updateTopbarContext() {
     const deck = state.activeDeck || BUILTIN_CATEGORIES[0];
     const subLabel = getActiveSubFilterLabel();
+    const popTag = !deck.isCustom && state.poolScope === 'popular' ? ' · Top' : '';
     document.getElementById('ctx-category').textContent = deck.isCustom
       ? `✦ ${deck.title}`
-      : `${deck.emoji} ${deck.title}${subLabel ? ` · ${subLabel}` : ''}`;
+      : `${deck.emoji} ${deck.title}${subLabel ? ` · ${subLabel}` : ''}${popTag}`;
 
     const modeMeta = GAME_MODES.find((m) => m.id === state.gameMode) || GAME_MODES[0];
     let modeText = modeMeta.short;
@@ -2150,6 +2242,8 @@
       modeText = `3s Blitz · ${state.blitzRounds}`;
     } else if (state.gameMode === 'friend') {
       modeText = `Know Friend · ${state.friendPlayerCount}P`;
+    } else if (state.gameMode === 'tier') {
+      modeText = `Tier List · ${state.tierCount}`;
     }
     document.getElementById('ctx-mode').textContent = modeText;
   }
@@ -2176,7 +2270,7 @@
   // 11. GAME MODE LAUNCHERS
   // =========================================================================
   function getSessionCacheKey(deck, sub, mode, count) {
-    return `${deck.id}::${sub}::${mode}::${count}`;
+    return `${deck.id}::${sub}::${state.poolScope}::${mode}::${count}`;
   }
 
   function startCurrentGame(options = {}) {
@@ -2205,6 +2299,7 @@
     else if (state.gameMode === 'veto') startMovieNightVeto(deck, options);
     else if (state.gameMode === 'blitz') startBlitzMode(deck, options);
     else if (state.gameMode === 'friend') startKnowYourFriend(deck, options);
+    else if (state.gameMode === 'tier') startTierList(deck, options);
   }
 
   // --- MODE 1: MULTI CHOICE (10, 20, 30, 40, OR 50 CHOICES) ---
@@ -3050,6 +3145,376 @@
     applyLayoutMode();
     renderArena(true, true);
     prefetchUpcoming(pairs, 1, 3);
+  }
+
+  // --- MODE 12: TIER LIST RANKER (S–D + OPTIONAL SSS/SS/E/F, ONE-BY-ONE OR VIEW ALL) ---
+  function getActiveTierDefs(extras = state.tierExtras, preset = state.tierPreset, customLabels = state.tierCustomLabels) {
+    const baseKeys = ['S', 'A', 'B', 'C', 'D'];
+    const activeKeys = TIER_ORDER.filter((k) => baseKeys.includes(k) || Boolean(extras?.[k]));
+    return activeKeys.map((code) => {
+      let label = code;
+      if (preset === 'custom') {
+        label = String(customLabels?.[code] || '').trim() || code;
+      } else {
+        label = TIER_PRESETS[preset]?.[code] || code;
+      }
+      return { code, label, color: TIER_COLORS[code] || '#dfc077' };
+    });
+  }
+
+  function startTierList(deck, options = {}) {
+    const pool = getFilteredPool(deck, state.activeSubFilter);
+    if (pool.length < 2) {
+      showToast('Need at least 2 choices for a Tier List.', 'warn');
+      return;
+    }
+    const requested = Number(state.tierCount) || 20;
+    const count = Math.min(requested, pool.length);
+    const cacheKey = getSessionCacheKey(deck, state.activeSubFilter, 'tier', count);
+
+    let items;
+    if (options.explicitChoices && options.explicitChoices.length >= 2) {
+      items = shuffle(options.explicitChoices);
+    } else if ((options.repeatExact || state.repeatPrevious) && state.lastSessionCache[cacheKey] && !options.forceFresh) {
+      items = shuffle(state.lastSessionCache[cacheKey]);
+    } else {
+      items = drawItems(deck, state.activeSubFilter, count, state.repeatPrevious);
+    }
+    state.lastSessionCache[cacheKey] = items;
+
+    state.tierItems = items;
+    state.tierUnrankedIds = items.map((c) => c.id);
+    state.tierBuckets = {};
+    TIER_ORDER.forEach((k) => { state.tierBuckets[k] = []; });
+    state.tierSelectedId = null;
+    state.tierUndoStack = [];
+    state.activePlayerCount = 1;
+
+    showView('tier');
+    renderTierView();
+    prefetchUpcoming(items, 0, 8);
+  }
+
+  function getTierItemById(id) {
+    return state.tierItems.find((c) => c.id === id) || null;
+  }
+
+  function findTierItemLocation(itemId) {
+    if (state.tierUnrankedIds.includes(itemId)) return 'unranked';
+    for (const k of TIER_ORDER) {
+      if ((state.tierBuckets[k] || []).some((c) => c.id === itemId)) return k;
+    }
+    return null;
+  }
+
+  function placeTierItem(itemId, targetBucket, recordUndo = true) {
+    const item = getTierItemById(itemId);
+    if (!item) return;
+    const prev = findTierItemLocation(itemId);
+    if (!prev || prev === targetBucket) {
+      state.tierSelectedId = null;
+      renderTierView();
+      return;
+    }
+
+    if (prev === 'unranked') {
+      state.tierUnrankedIds = state.tierUnrankedIds.filter((id) => id !== itemId);
+    } else if (state.tierBuckets[prev]) {
+      state.tierBuckets[prev] = state.tierBuckets[prev].filter((c) => c.id !== itemId);
+    }
+
+    if (targetBucket === 'unranked') {
+      state.tierUnrankedIds.unshift(itemId);
+    } else {
+      if (!state.tierBuckets[targetBucket]) state.tierBuckets[targetBucket] = [];
+      state.tierBuckets[targetBucket].push(item);
+    }
+
+    if (recordUndo) {
+      state.tierUndoStack.push({ itemId, from: prev, to: targetBucket });
+    }
+    state.tierSelectedId = null;
+
+    const tierIdx = TIER_ORDER.indexOf(targetBucket);
+    playTone(targetBucket === 'unranked' ? 350 : 580 - Math.max(0, tierIdx) * 26);
+    renderTierView();
+
+    // Prefetch next upcoming unranked items
+    const upcoming = state.tierUnrankedIds.slice(0, 6).map(getTierItemById).filter(Boolean);
+    prefetchUpcoming(upcoming, 0, 6);
+  }
+
+  function skipTierFocusItem() {
+    if (state.tierUnrankedIds.length <= 1) return;
+    const first = state.tierUnrankedIds.shift();
+    state.tierUnrankedIds.push(first);
+    playTone(410);
+    renderTierView();
+  }
+
+  function undoTierPlacement() {
+    const last = state.tierUndoStack.pop();
+    if (!last) return;
+    placeTierItem(last.itemId, last.from, false);
+  }
+
+  function buildTierTileHtml(choice, isSelected = false, interactive = true) {
+    registerChoice(choice);
+    const [c1, c2] = choice.gradient || PALETTES[0];
+    const isPoke = choice.mediaType === 'pokemon';
+    const imgHtml = buildArtImgHtml(choice, choice.name, true);
+    const dragAttr = interactive ? `draggable="true" data-tier-item="${esc(choice.id)}" role="button" tabindex="0"` : '';
+    return `
+      <div class="tier-item-tile ${isSelected ? 'selected' : ''}" ${dragAttr} title="${esc(choice.name)}">
+        <div data-art-id="${esc(choice.id)}" data-art-fit="${isPoke ? 'pokemon' : 'cover'}" class="card-art" style="background: radial-gradient(circle at 50% 35%, ${c1} 0%, ${c2} 85%);">
+          <div class="card-art-fallback"><span class="card-art-emoji" style="font-size:24px;">${esc(choice.emoji || '✨')}</span></div>
+          ${imgHtml}
+        </div>
+        <div class="tier-tile-title">${esc(choice.name)}</div>
+      </div>`;
+  }
+
+  function renderTierView() {
+    const deck = state.activeDeck || BUILTIN_CATEGORIES[0];
+    const tiers = getActiveTierDefs();
+    const total = state.tierItems.length;
+    const unranked = state.tierUnrankedIds.map(getTierItemById).filter(Boolean);
+    const rankedCount = total - unranked.length;
+    const isSingle = state.tierViewMode === 'single';
+
+    document.getElementById('btn-tier-mode-single')?.classList.toggle('active', isSingle);
+    document.getElementById('btn-tier-mode-all')?.classList.toggle('active', !isSingle);
+
+    const kicker = document.getElementById('tier-kicker');
+    if (kicker) kicker.textContent = `${deck.emoji || '🏆'} ${deck.title} · Tier List`;
+    const headline = document.getElementById('tier-headline');
+    if (headline) headline.textContent = isSingle ? 'Rank One by One' : 'Rank All at Once';
+    const progEl = document.getElementById('tier-progress-text');
+    if (progEl) progEl.textContent = `${rankedCount} / ${total} ranked`;
+
+    const undoBtn = document.getElementById('btn-tier-undo');
+    if (undoBtn) undoBtn.classList.toggle('hidden', state.tierUndoStack.length === 0);
+
+    const finishBtn = document.getElementById('btn-tier-finish');
+    if (finishBtn) {
+      finishBtn.textContent = rankedCount === total && total > 0 ? 'Finish & View Board →' : 'Finish →';
+    }
+
+    const hintEl = document.getElementById('tier-hint-text');
+    if (hintEl) {
+      const selItem = state.tierSelectedId ? getTierItemById(state.tierSelectedId) : null;
+      if (selItem) {
+        hintEl.innerHTML = `Selected <strong style="color:var(--accent);">${esc(selItem.name)}</strong> — tap any tier row to move it`;
+      } else if (isSingle) {
+        hintEl.textContent =
+          unranked.length > 0
+            ? `Tap a tier (or press 1–${tiers.length}) to place · Drag or tap tiles below to adjust`
+            : `All ${total} ranked! Adjust any tile or click Finish →`;
+      } else {
+        hintEl.textContent = 'Drag posters into tiers, or tap a poster then tap a tier row';
+      }
+    }
+
+    // 1. One-by-One Focus Stage
+    const singleStage = document.getElementById('tier-single-stage');
+    if (singleStage) {
+      if (!isSingle) {
+        singleStage.classList.add('hidden');
+        singleStage.innerHTML = '';
+      } else {
+        singleStage.classList.remove('hidden');
+        const current = unranked[0];
+        if (current) {
+          const [c1, c2] = current.gradient || PALETTES[0];
+          const isPoke = current.mediaType === 'pokemon';
+          const imgHtml = buildArtImgHtml(current, current.name, false);
+          singleStage.innerHTML = `
+            <div class="tier-focus-card">
+              <div data-art-id="${esc(current.id)}" data-art-fit="${isPoke ? 'pokemon' : 'cover'}" class="card-art" style="background: radial-gradient(circle at 50% 35%, ${c1} 0%, ${c2} 85%);">
+                <div class="card-art-fallback"><span class="card-art-emoji" style="font-size:64px;">${esc(current.emoji || '✨')}</span></div>
+                ${imgHtml}
+              </div>
+              <div class="card-scrim"></div>
+              <div class="card-label">
+                ${current.tag ? `<span class="card-tag">${esc(current.tag)}</span>` : ''}
+                <span class="card-title">${esc(current.name)}</span>
+              </div>
+            </div>
+            <div class="surface tier-pick-panel">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                <span class="kicker">Place into a tier (${unranked.length} left)</span>
+                ${unranked.length > 1 ? `<button id="btn-tier-skip-one" type="button" class="nav-ghost" style="font-size:11.5px; padding:4px 8px;">Defer →</button>` : ''}
+              </div>
+              <div class="tier-pick-grid">
+                ${tiers
+                  .map(
+                    (t, idx) => `
+                    <button type="button" class="tier-pick-btn" data-tier-pick="${esc(t.code)}" style="--tier-col:${t.color};">
+                      <span class="tier-pick-code">${esc(t.label)}</span>
+                      <span class="tier-pick-sub">${t.label !== t.code ? `${esc(t.code)} · ` : ''}Key ${idx + 1}</span>
+                    </button>`
+                  )
+                  .join('')}
+              </div>
+            </div>`;
+          hydrateArtworkForChoice(current);
+
+          singleStage.querySelectorAll('[data-tier-pick]').forEach((btn) => {
+            btn.addEventListener('click', () => placeTierItem(current.id, btn.dataset.tierPick, true));
+          });
+          singleStage.querySelector('#btn-tier-skip-one')?.addEventListener('click', skipTierFocusItem);
+        } else {
+          singleStage.innerHTML = `
+            <div class="surface" style="grid-column: 1 / -1; padding:18px 20px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; border-color:var(--accent-border);">
+              <div>
+                <div class="kicker kicker-accent">All ${total} Choices Ranked</div>
+                <div style="font-size:14px; color:var(--text-muted); margin-top:3px;">Drag or tap any poster below to fine-tune your board, or finish to share your Tier List.</div>
+              </div>
+              <button id="btn-tier-done-cta" type="button" class="btn btn-primary">Finish &amp; View Board →</button>
+            </div>`;
+          singleStage.querySelector('#btn-tier-done-cta')?.addEventListener('click', finishTierList);
+        }
+      }
+    }
+
+    // 2. Live Tier Board
+    const board = document.getElementById('tier-board');
+    if (board) {
+      const hasSel = Boolean(state.tierSelectedId);
+      board.innerHTML = tiers
+        .map((t) => {
+          const bucketItems = state.tierBuckets[t.code] || [];
+          const tilesHtml = bucketItems.length
+            ? bucketItems.map((ch) => buildTierTileHtml(ch, state.tierSelectedId === ch.id, true)).join('')
+            : `<span class="tier-row-placeholder">${hasSel ? `Tap to drop into ${esc(t.label)}` : 'Empty'}</span>`;
+          return `
+            <div class="tier-row ${hasSel ? 'drop-ready' : ''}" data-tier-row="${esc(t.code)}" style="--tier-col:${t.color};">
+              <div class="tier-row-label">
+                <span class="tier-row-name">${esc(t.label)}</span>
+                <span class="tier-row-count tabular">${t.label !== t.code ? `${esc(t.code)} · ` : ''}${bucketItems.length}</span>
+              </div>
+              <div class="tier-row-items">${tilesHtml}</div>
+            </div>`;
+        })
+        .join('');
+    }
+
+    // 3. View-All Unranked Tray
+    const unrankedWrap = document.getElementById('tier-unranked-wrap');
+    const unrankedTray = document.getElementById('tier-unranked-tray');
+    const unrankedCount = document.getElementById('tier-unranked-count');
+    if (unrankedWrap && unrankedTray) {
+      unrankedWrap.classList.toggle('hidden', isSingle);
+      if (unrankedCount) unrankedCount.textContent = `${unranked.length} left`;
+      if (!isSingle) {
+        unrankedTray.innerHTML = unranked.length
+          ? unranked.map((ch) => buildTierTileHtml(ch, state.tierSelectedId === ch.id, true)).join('')
+          : `<span class="tier-row-placeholder">All ${total} choices ranked! Click Finish → above to view &amp; copy your board.</span>`;
+      }
+    }
+
+    // Bind tile selection + HTML5 Drag & Drop across Board & Unranked Tray
+    const viewEl = document.getElementById('view-tier');
+    if (viewEl) {
+      viewEl.querySelectorAll('[data-tier-item]').forEach((tile) => {
+        const id = tile.dataset.tierItem;
+        tile.addEventListener('click', (e) => {
+          e.stopPropagation();
+          playTone(460);
+          state.tierSelectedId = state.tierSelectedId === id ? null : id;
+          renderTierView();
+        });
+        tile.addEventListener('dragstart', (e) => {
+          e.dataTransfer.setData('text/plain', id);
+          e.dataTransfer.effectAllowed = 'move';
+          state.tierSelectedId = id;
+        });
+        tile.addEventListener('dragend', () => {
+          viewEl.querySelectorAll('.drag-over').forEach((el) => el.classList.remove('drag-over'));
+        });
+      });
+
+      viewEl.querySelectorAll('[data-tier-row]').forEach((row) => {
+        const tierCode = row.dataset.tierRow;
+        row.addEventListener('click', () => {
+          if (state.tierSelectedId) {
+            placeTierItem(state.tierSelectedId, tierCode, true);
+          }
+        });
+        row.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          row.classList.add('drag-over');
+        });
+        row.addEventListener('dragleave', () => row.classList.remove('drag-over'));
+        row.addEventListener('drop', (e) => {
+          e.preventDefault();
+          row.classList.remove('drag-over');
+          const id = e.dataTransfer.getData('text/plain') || state.tierSelectedId;
+          if (id) placeTierItem(id, tierCode, true);
+        });
+      });
+
+      if (unrankedTray && !isSingle) {
+        unrankedTray.onclick = () => {
+          if (state.tierSelectedId && findTierItemLocation(state.tierSelectedId) !== 'unranked') {
+            placeTierItem(state.tierSelectedId, 'unranked', true);
+          }
+        };
+        unrankedTray.ondragover = (e) => {
+          e.preventDefault();
+          unrankedTray.style.outline = '1.5px dashed var(--accent)';
+        };
+        unrankedTray.ondragleave = () => { unrankedTray.style.outline = ''; };
+        unrankedTray.ondrop = (e) => {
+          e.preventDefault();
+          unrankedTray.style.outline = '';
+          const id = e.dataTransfer.getData('text/plain') || state.tierSelectedId;
+          if (id) placeTierItem(id, 'unranked', true);
+        };
+      }
+
+      observeArtworkSlots(viewEl);
+    }
+  }
+
+  function finishTierList() {
+    const tiers = getActiveTierDefs();
+    const rankedTiers = tiers.map((t) => ({
+      ...t,
+      items: [...(state.tierBuckets[t.code] || [])],
+    }));
+    const unranked = state.tierUnrankedIds.map(getTierItemById).filter(Boolean);
+    const totalRanked = state.tierItems.length - unranked.length;
+    if (totalRanked === 0) {
+      showToast('Rank at least one choice before finishing!', 'warn');
+      return;
+    }
+
+    // Subtle live standings credit: top-tier picks beat bottom-tier picks
+    const nonEmpty = rankedTiers.filter((t) => t.items.length > 0);
+    if (nonEmpty.length >= 2) {
+      const topPick = nonEmpty[0].items[0];
+      const botPick = nonEmpty[nonEmpty.length - 1].items[0];
+      if (topPick && botPick && topPick.id !== botPick.id) {
+        recordLiveVote(state.activeDeck, topPick, botPick, 2);
+      }
+    }
+    if (nonEmpty[0]?.items[0]) {
+      recordChampionWin(state.activeDeck, nonEmpty[0].items[0], null);
+    }
+
+    playFinishChime();
+    state.modeResults = {
+      kind: 'tier',
+      tiers: rankedTiers,
+      unranked,
+      deckTitle: state.activeDeck?.title || 'Choices',
+      total: state.tierItems.length,
+      rankedCount: totalRanked,
+    };
+    showView('mode-results');
+    renderModeResultsView();
   }
 
   // =========================================================================
@@ -3920,6 +4385,52 @@
             .join('')}
         </div>
         ${actionsHtml}`;
+    } else if (res.kind === 'tier') {
+      const boardRowsHtml = res.tiers
+        .map(
+          (t) => `
+          <div class="tier-row" style="--tier-col:${t.color};">
+            <div class="tier-row-label">
+              <span class="tier-row-name">${esc(t.label)}</span>
+              <span class="tier-row-count tabular">${t.label !== t.code ? `${esc(t.code)} · ` : ''}${t.items.length}</span>
+            </div>
+            <div class="tier-row-items">
+              ${t.items.length
+                ? t.items.map((ch) => buildTierTileHtml(ch, false, false)).join('')
+                : `<span class="tier-row-placeholder">—</span>`}
+            </div>
+          </div>`
+        )
+        .join('');
+
+      root.innerHTML = `
+        <div class="surface hero-result">
+          <div class="hero-result-top">
+            <div>
+              <div class="kicker kicker-accent">Tier List Complete · ${esc(res.deckTitle)}</div>
+              <h2 class="serif" style="margin:6px 0 4px; font-size:clamp(26px,4.2vw,38px);">Your ${esc(res.deckTitle)} Tier List</h2>
+              <p style="margin:0; font-size:13px; color:var(--text-muted);">${res.rankedCount} of ${res.total} choices ranked across ${res.tiers.length} tiers.</p>
+            </div>
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <button id="btn-mr-edit-tier" type="button" class="btn btn-secondary btn-sm">← Edit Board</button>
+              <button id="btn-mr-copy-tier" type="button" class="btn btn-accent btn-sm">Copy Tier List</button>
+            </div>
+          </div>
+        </div>
+        <div class="tier-board">${boardRowsHtml}</div>
+        ${actionsHtml}`;
+
+      document.getElementById('btn-mr-edit-tier')?.addEventListener('click', () => {
+        playTone(460);
+        showView('tier');
+        renderTierView();
+      });
+      document.getElementById('btn-mr-copy-tier')?.addEventListener('click', () => {
+        const lines = res.tiers
+          .filter((t) => t.items.length > 0)
+          .map((t) => `${t.label}${t.label !== t.code ? ` (${t.code})` : ''}: ${t.items.map((c) => c.name).join(', ')}`);
+        copyToClipboard(`${res.deckTitle} Tier List (PickOff):\n${lines.join('\n')}`, 'Tier List copied!');
+      });
     }
 
     document.getElementById('btn-mr-again')?.addEventListener('click', () => { playTone(500); startCurrentGame({ forceFresh: true }); });
@@ -4649,7 +5160,7 @@
   // =========================================================================
   function renderLiveStandings() {
     const deck = state.activeDeck || BUILTIN_CATEGORIES[0];
-    const pool = getFilteredPool(deck, state.activeSubFilter);
+    const pool = getFilteredPool(deck, state.activeSubFilter, 'all');
     const q = (state.standingsSearch || '').trim().toLowerCase();
     const fullBoard = computeLeaderboard(deck, pool, state.standingsSort);
     const filtered = q ? fullBoard.filter((i) => i.name.toLowerCase().includes(q) || (i.tag && i.tag.toLowerCase().includes(q))) : fullBoard;
@@ -4691,7 +5202,7 @@
       subBar.classList.remove('hidden');
       subBar.innerHTML = deck.subFilters
         .map((sf) => {
-          const cnt = getFilteredPool(deck, sf.id).length;
+          const cnt = getFilteredPool(deck, sf.id, 'all').length;
           return `<button type="button" data-st-sub="${esc(sf.id)}" class="chip ${state.activeSubFilter === sf.id ? 'active' : ''}" style="padding:5px 11px; font-size:11.5px;">${esc(sf.label.replace(/\s*\(\d+\)$/, ''))} <span class="chip-count">${cnt}</span></button>`;
         })
         .join('');
@@ -4788,6 +5299,7 @@
     state.draft = {
       catId: deck.id,
       subFilter: state.activeSubFilter || 'all',
+      poolScope: state.poolScope || 'all',
       gameMode: state.gameMode,
       multiChoiceCount: state.multiChoiceCount,
       choiceCount: state.choiceCount,
@@ -4807,6 +5319,11 @@
       friendRounds: state.friendRounds,
       friendPlayerCount: state.friendPlayerCount,
       friendHotSeatIdx: state.friendHotSeatIdx,
+      tierCount: state.tierCount,
+      tierViewMode: state.tierViewMode,
+      tierExtras: { ...state.tierExtras },
+      tierPreset: state.tierPreset,
+      tierCustomLabels: { ...state.tierCustomLabels },
     };
     renderSetupModal();
     document.getElementById('modal-setup').classList.remove('hidden');
@@ -4846,7 +5363,7 @@
       subWrap.classList.remove('hidden');
       subGrid.innerHTML = cat.subFilters
         .map((sf) => {
-          const cnt = getFilteredPool(cat, sf.id).length;
+          const cnt = getFilteredPool(cat, sf.id, 'all').length;
           return `<button type="button" data-draft-sub="${esc(sf.id)}" class="chip ${d.subFilter === sf.id ? 'active' : ''}" style="padding:5px 11px; font-size:11.5px;">${esc(sf.label.replace(/\s*\(\d+\)$/, ''))} <span class="chip-count">${cnt}</span></button>`;
         })
         .join('');
@@ -4861,7 +5378,26 @@
       subWrap.classList.add('hidden');
     }
 
-    // 3. All 11 Game Modes
+    // 2B. All vs Only Popular Pool Selection
+    const scopeSeg = document.getElementById('setup-scope-seg');
+    const scopeHint = document.getElementById('setup-scope-hint');
+    if (scopeSeg) {
+      scopeSeg.innerHTML = `
+        <button type="button" data-draft-scope="all" class="seg-btn ${d.poolScope === 'all' ? 'active' : ''}">All</button>
+        <button type="button" data-draft-scope="popular" class="seg-btn ${d.poolScope === 'popular' ? 'active' : ''}">Only Popular</button>`;
+      scopeSeg.querySelectorAll('[data-draft-scope]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          d.poolScope = btn.dataset.draftScope;
+          playTone(480);
+          renderSetupModal();
+        });
+      });
+    }
+    if (scopeHint) {
+      scopeHint.textContent = getPopularScopeDescription(cat, d.subFilter, d.poolScope);
+    }
+
+    // 3. All 12 Game Modes
     const modeGrid = document.getElementById('setup-mode-grid');
     modeGrid.innerHTML = GAME_MODES.map(
       (m) => `
@@ -4932,6 +5468,11 @@
         countHint = 'Friends guess the Hot Seat player\'s favorite';
         countOptions = [5, 10, 15];
         activeCount = d.friendRounds;
+      } else if (d.gameMode === 'tier') {
+        countLabel = 'Choices to Rank';
+        countHint = 'How many posters to rank on your Tier Board';
+        countOptions = [10, 20, 30, 40, 50];
+        activeCount = d.tierCount;
       }
 
       parts.push(`
@@ -4944,6 +5485,61 @@
             ${countOptions.map((n) => `<button type="button" data-draft-count="${n}" class="seg-btn ${activeCount === n ? 'active' : ''}">${n}</button>`).join('')}
           </div>
         </div>`);
+
+      // Tier List specific options (View Style, Extra Tiers SSS/SS/E/F, Tier Names Preset & Custom Labels)
+      if (d.gameMode === 'tier') {
+        const activeTiers = getActiveTierDefs(d.tierExtras, d.tierPreset, d.tierCustomLabels);
+        parts.push(`
+          <div class="divider-line"></div>
+          <div class="config-row">
+            <div>
+              <div class="config-label">View Style</div>
+              <div class="config-hint">Switchable live mid-game too</div>
+            </div>
+            <div class="segmented">
+              <button type="button" data-draft-tview="single" class="seg-btn ${d.tierViewMode === 'single' ? 'active' : ''}">One by One</button>
+              <button type="button" data-draft-tview="all" class="seg-btn ${d.tierViewMode === 'all' ? 'active' : ''}">View All</button>
+            </div>
+          </div>
+          <div class="config-row">
+            <div>
+              <div class="config-label">Extra Tiers</div>
+              <div class="config-hint">S, A, B, C, D included · Toggle extra tiers</div>
+            </div>
+            <div class="tier-extra-chips">
+              ${['SSS', 'SS', 'E', 'F']
+                .map((code) => {
+                  const on = Boolean(d.tierExtras?.[code]);
+                  const col = TIER_COLORS[code];
+                  return `<button type="button" data-draft-textra="${code}" class="chip ${on ? 'active' : ''}" style="padding:5px 11px; font-size:11.5px; ${on ? `background:${col}; border-color:${col}; color:#090a0d;` : ''}">${on ? '✓ ' : '+ '}${code}</button>`;
+                })
+                .join('')}
+            </div>
+          </div>
+          <div class="config-row">
+            <div>
+              <div class="config-label">Tier Names</div>
+              <div class="config-hint">Pick a label style or write your own</div>
+            </div>
+            <div class="segmented">
+              <button type="button" data-draft-tpreset="classic" class="seg-btn ${d.tierPreset === 'classic' ? 'active' : ''}">S · A · B</button>
+              <button type="button" data-draft-tpreset="vibe" class="seg-btn ${d.tierPreset === 'vibe' ? 'active' : ''}">Best · Mid · Bad</button>
+              <button type="button" data-draft-tpreset="cinema" class="seg-btn ${d.tierPreset === 'cinema' ? 'active' : ''}">Peak · Skip</button>
+              <button type="button" data-draft-tpreset="custom" class="seg-btn ${d.tierPreset === 'custom' ? 'active' : ''}">Custom</button>
+            </div>
+          </div>
+          <div class="tier-custom-names-grid">
+            ${activeTiers
+              .map(
+                (t) => `
+                <div class="tier-custom-name-pill" style="border-color:${t.color}55;">
+                  <span class="player-dot" style="background:${t.color};"></span>
+                  <input type="text" maxlength="14" data-draft-tlabel="${esc(t.code)}" value="${esc(t.label)}" aria-label="Label for tier ${esc(t.code)}" />
+                </div>`
+              )
+              .join('')}
+          </div>`);
+      }
 
       // Repeat previous choices toggle
       parts.push(`
@@ -5107,11 +5703,48 @@
           else if (d.gameMode === 'veto') d.vetoPoolSize = val;
           else if (d.gameMode === 'blitz') d.blitzRounds = val;
           else if (d.gameMode === 'friend') d.friendRounds = val;
+          else if (d.gameMode === 'tier') d.tierCount = val;
           else d.choiceCount = val;
           playTone(480);
           renderSetupModal();
         })
       );
+      cfgBox.querySelectorAll('[data-draft-tview]').forEach((b) =>
+        b.addEventListener('click', () => { d.tierViewMode = b.dataset.draftTview; playTone(480); renderSetupModal(); })
+      );
+      cfgBox.querySelectorAll('[data-draft-textra]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const code = b.dataset.draftTextra;
+          d.tierExtras[code] = !d.tierExtras[code];
+          playTone(d.tierExtras[code] ? 520 : 410);
+          renderSetupModal();
+        })
+      );
+      cfgBox.querySelectorAll('[data-draft-tpreset]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const pr = b.dataset.draftTpreset;
+          d.tierPreset = pr;
+          if (pr !== 'custom' && TIER_PRESETS[pr]) {
+            d.tierCustomLabels = { ...TIER_PRESETS[pr] };
+          }
+          playTone(490);
+          renderSetupModal();
+        })
+      );
+      cfgBox.querySelectorAll('[data-draft-tlabel]').forEach((inp) => {
+        inp.addEventListener('input', (e) => {
+          const code = inp.dataset.draftTlabel;
+          if (d.tierPreset !== 'custom') {
+            const base = TIER_PRESETS[d.tierPreset] || TIER_PRESETS.classic;
+            d.tierCustomLabels = { ...base, ...d.tierCustomLabels };
+            d.tierPreset = 'custom';
+            cfgBox.querySelectorAll('[data-draft-tpreset]').forEach((btn) => {
+              btn.classList.toggle('active', btn.dataset.draftTpreset === 'custom');
+            });
+          }
+          d.tierCustomLabels[code] = e.target.value;
+        });
+      });
       cfgBox.querySelector('#btn-draft-repeat')?.addEventListener('click', () => {
         d.repeatPrevious = !d.repeatPrevious;
         playTone(d.repeatPrevious ? 520 : 400);
@@ -5159,7 +5792,7 @@
       });
     }
 
-    const poolLen = getFilteredPool(cat, d.subFilter).length;
+    const poolLen = getFilteredPool(cat, d.subFilter, d.poolScope).length;
     document.getElementById('setup-pool-summary').textContent = `${poolLen.toLocaleString()} choices available`;
   }
 
@@ -5180,6 +5813,7 @@
     const cat = BUILTIN_CATEGORIES.find((c) => c.id === d.catId) || BUILTIN_CATEGORIES[0];
     state.activeDeck = cat;
     state.activeSubFilter = d.subFilter;
+    state.poolScope = d.poolScope || 'all';
     state.gameMode = d.gameMode;
     state.multiChoiceCount = d.multiChoiceCount;
     state.choiceCount = d.choiceCount;
@@ -5199,6 +5833,12 @@
     state.friendRounds = d.friendRounds;
     state.friendPlayerCount = d.friendPlayerCount;
     state.friendHotSeatIdx = d.friendHotSeatIdx;
+    state.tierCount = d.tierCount;
+    state.tierViewMode = d.tierViewMode;
+    state.tierExtras = { ...d.tierExtras };
+    state.tierPreset = d.tierPreset;
+    state.tierCustomLabels = { ...d.tierCustomLabels };
+    saveLocalState();
     closeSetupModal();
     playTone(540);
     startCurrentGame({ deck: cat, subFilter: d.subFilter });
@@ -5511,7 +6151,43 @@
           e.preventDefault();
           placeBlindRankSlot(k);
         }
+      } else if (state.view === 'tier') {
+        if ((e.key === 'z' || e.key === 'Z' || e.key === 'Backspace') && state.tierUndoStack.length > 0) {
+          e.preventDefault();
+          undoTierPlacement();
+          return;
+        }
+        if (state.tierViewMode === 'single' && state.tierUnrankedIds.length > 0) {
+          const tiers = getActiveTierDefs();
+          const idx = Number(e.key) - 1;
+          if (Number.isInteger(idx) && idx >= 0 && idx < tiers.length) {
+            e.preventDefault();
+            placeTierItem(state.tierUnrankedIds[0], tiers[idx].code, true);
+          }
+        }
       }
+    });
+
+    // Tier List Toolbar Controls
+    document.getElementById('btn-tier-mode-single')?.addEventListener('click', () => {
+      if (state.tierViewMode === 'single') return;
+      state.tierViewMode = 'single';
+      state.tierSelectedId = null;
+      playTone(480);
+      renderTierView();
+    });
+    document.getElementById('btn-tier-mode-all')?.addEventListener('click', () => {
+      if (state.tierViewMode === 'all') return;
+      state.tierViewMode = 'all';
+      state.tierSelectedId = null;
+      playTone(480);
+      renderTierView();
+    });
+    document.getElementById('btn-tier-undo')?.addEventListener('click', () => {
+      undoTierPlacement();
+    });
+    document.getElementById('btn-tier-finish')?.addEventListener('click', () => {
+      finishTierList();
     });
 
     // Yeah · Meh · Nah

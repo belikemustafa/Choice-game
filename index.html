@@ -556,8 +556,49 @@
       </section>
 
       <!-- ================================================================
+           VIEW 11B: TIER LIST RANKER (ONE-BY-ONE OR VIEW ALL AT ONCE)
+           ================================================================ -->
+      <section id="view-tier" class="section-shell hidden">
+        <div class="surface tier-toolbar">
+          <div class="tier-toolbar-top">
+            <div>
+              <div id="tier-kicker" class="kicker kicker-accent">Tier List</div>
+              <h2 id="tier-headline" class="serif" style="margin:2px 0 0; font-size:clamp(22px,3.6vw,30px);">Rank into Tiers</h2>
+            </div>
+            <div class="tier-toolbar-actions">
+              <div class="segmented">
+                <button id="btn-tier-mode-single" type="button" class="seg-btn active">One by One</button>
+                <button id="btn-tier-mode-all" type="button" class="seg-btn">View All</button>
+              </div>
+              <button id="btn-tier-undo" type="button" class="btn btn-secondary btn-sm hidden">Undo</button>
+              <button id="btn-tier-finish" type="button" class="btn btn-primary btn-sm">Finish →</button>
+            </div>
+          </div>
+          <div class="tier-toolbar-meta">
+            <span id="tier-progress-text" class="tabular" style="font-size:12px; color:var(--text-muted);">0 / 20 ranked</span>
+            <span id="tier-hint-text" style="font-size:12px; color:var(--text-subtle);">Tap a tier to place the current poster</span>
+          </div>
+        </div>
+
+        <!-- One-by-One Focus Stage (Tactile Deck Card + Quick Tier Buttons) -->
+        <div id="tier-single-stage" class="tier-single-stage"></div>
+
+        <!-- Live Tier Board (S, A, B, C, D + optional SSS, SS, E, F) -->
+        <div id="tier-board" class="tier-board"></div>
+
+        <!-- View-All Unranked Tray (shown in View All mode) -->
+        <div id="tier-unranked-wrap" class="surface tier-unranked-wrap hidden">
+          <div class="tier-unranked-head">
+            <span class="kicker">Unranked Choices</span>
+            <span id="tier-unranked-count" class="tabular" style="font-size:11.5px; color:var(--text-muted);">20 left</span>
+          </div>
+          <div id="tier-unranked-tray" class="tier-unranked-tray"></div>
+        </div>
+      </section>
+
+      <!-- ================================================================
            VIEW 12: UNIFIED MODE RESULTS
-           (Knockout Bracket, Blind Rank, Keep 1 Cut 3, Veto, Blitz, Know Your Friend)
+           (Knockout Bracket, Blind Rank, Keep 1 Cut 3, Veto, Blitz, Know Your Friend, Tier List)
            ================================================================ -->
       <section id="view-mode-results" class="section-shell hidden">
         <div id="mode-results-content" style="display:flex; flex-direction:column; gap:16px;"></div>
@@ -579,13 +620,23 @@
       </div>
 
       <div class="modal-body">
-        <!-- 1. Category & Subfilter -->
+        <!-- 1. Category, Subfilter & Popularity Scope -->
         <div style="display:flex; flex-direction:column; gap:10px;">
           <div class="kicker">Topic</div>
           <div id="setup-cat-grid" class="chip-strip"></div>
           <div id="setup-sub-wrap" class="hidden" style="display:flex; flex-direction:column; gap:8px; padding-top:4px;">
             <div class="kicker" style="font-size:9.5px;">Filter</div>
             <div id="setup-sub-grid" class="chip-strip"></div>
+          </div>
+          <div id="setup-scope-wrap" class="config-row" style="padding-top:6px;">
+            <div>
+              <div class="config-label" style="font-size:12.5px;">Selection Pool</div>
+              <div id="setup-scope-hint" class="config-hint">All choices or top popular icons (e.g. IMDb Top 300)</div>
+            </div>
+            <div id="setup-scope-seg" class="segmented">
+              <button type="button" data-draft-scope="all" class="seg-btn active">All</button>
+              <button type="button" data-draft-scope="popular" class="seg-btn">Only Popular</button>
+            </div>
           </div>
         </div>
 
