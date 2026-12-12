@@ -44,6 +44,7 @@
   --ease-spring: cubic-bezier(0.16, 1, 0.3, 1);
   --shadow-card: 0 24px 64px rgba(0, 0, 0, 0.62);
   --shadow-soft: 0 12px 36px rgba(0, 0, 0, 0.42);
+  --stable-vh: 1svh;
 }
 
 [data-theme="legacy-dark"] {
@@ -318,13 +319,16 @@
 html, body {
   margin: 0;
   padding: 0;
-  min-height: 100dvh;
+  min-height: 100vh;
+  min-height: 100svh;
+  min-height: calc(var(--stable-vh, 1svh) * 100);
   background-color: var(--bg);
   color: var(--text);
   font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   overflow-x: hidden;
+  overscroll-behavior-y: none;
   transition: background-color 0.25s ease, color 0.25s ease;
 }
 
@@ -348,6 +352,11 @@ body::before {
 button, input, select, textarea {
   font-family: inherit;
   color: inherit;
+  touch-action: manipulation;
+}
+
+a, [role="button"], .arena-card, .ymn-card, .quad-card, .veto-card, .blind-slot-btn, .tier-pick-btn, .tier-item-tile, .chip, .seg-btn, .mode-option, .theme-item, .quick-vote-btn {
+  touch-action: manipulation;
 }
 
 button {
@@ -373,7 +382,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 #app {
   position: relative;
   z-index: 1;
-  min-height: 100dvh;
+  min-height: 100vh;
+  min-height: 100svh;
+  min-height: calc(var(--stable-vh, 1svh) * 100);
   display: flex;
   flex-direction: column;
 }
@@ -383,6 +394,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   top: 0;
   z-index: 30;
   width: 100%;
+  padding-top: env(safe-area-inset-top);
   background: rgba(var(--bg-rgb), 0.8);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
@@ -512,7 +524,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   width: 100%;
   max-width: 1180px;
   margin: 0 auto;
-  padding: 12px 16px 28px;
+  padding: 12px 16px max(28px, calc(16px + env(safe-area-inset-bottom)));
   display: flex;
   flex-direction: column;
 }
@@ -649,7 +661,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .arena-card {
   position: relative;
   width: 100%;
-  height: clamp(235px, 37dvh, 330px);
+  height: clamp(235px, calc(var(--stable-vh, 1svh) * 37), 330px);
   border-radius: var(--radius-xl);
   overflow: hidden;
   border: 1px solid var(--border);
@@ -667,19 +679,19 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 @media (min-width: 768px) {
   .arena-card {
     flex: 1 1 0%;
-    height: clamp(440px, 68dvh, 620px);
+    height: clamp(440px, calc(var(--stable-vh, 1svh) * 68), 620px);
   }
 }
 
 .arena-stage.layout-vertical .arena-card {
   flex: none !important;
   width: 100% !important;
-  height: clamp(220px, 35dvh, 310px) !important;
+  height: clamp(220px, calc(var(--stable-vh, 1svh) * 35), 310px) !important;
 }
 
 .arena-stage.layout-horizontal .arena-card {
   flex: 1 1 0% !important;
-  height: clamp(290px, 56dvh, 600px) !important;
+  height: clamp(290px, calc(var(--stable-vh, 1svh) * 56), 600px) !important;
 }
 
 .arena-card:hover {
@@ -992,7 +1004,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 .ymn-card {
   position: relative;
-  height: clamp(270px, 44dvh, 450px);
+  height: clamp(270px, calc(var(--stable-vh, 1svh) * 44), 450px);
   border-radius: var(--radius-lg);
   overflow: hidden;
   border: 1px solid var(--border);
@@ -1617,7 +1629,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .modal-panel {
   width: 100%;
   max-width: 680px;
-  max-height: 90dvh;
+  max-height: 90svh;
+  max-height: calc(var(--stable-vh, 1svh) * 90);
   background: var(--modal-bg);
   border: 1px solid var(--border-strong);
   border-radius: 26px 26px 0 0;
@@ -1655,13 +1668,19 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .modal-body {
   padding: 20px 22px;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: 22px;
 }
 
+.modal-panel.compact .modal-body {
+  padding-bottom: max(20px, env(safe-area-inset-bottom));
+}
+
 .modal-foot {
-  padding: 14px 22px;
+  padding: 14px 22px max(14px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -1829,8 +1848,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   position: fixed;
   z-index: 75;
   width: 226px;
-  max-height: 75dvh;
+  max-width: calc(100vw - 24px);
+  max-height: 75svh;
+  max-height: calc(var(--stable-vh, 1svh) * 75);
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background: var(--modal-bg);
   border: 1px solid var(--border-strong);
   border-radius: 14px;
@@ -1926,6 +1948,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   position: fixed;
   z-index: 80;
   width: 268px;
+  max-width: calc(100vw - 24px);
   background: var(--modal-bg);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
@@ -1951,7 +1974,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 /* Toast */
 .toast-container {
   position: fixed;
-  bottom: 22px;
+  bottom: max(22px, calc(12px + env(safe-area-inset-bottom)));
   left: 50%;
   transform: translateX(-50%);
   z-index: 90;
@@ -2042,12 +2065,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 body[data-view="arena"] {
   overflow: hidden;
-  height: 100dvh;
+  height: 100svh;
+  height: calc(var(--stable-vh, 1svh) * 100);
 }
 
 body[data-view="arena"] #app {
-  height: 100dvh;
-  min-height: 100dvh;
+  height: 100svh;
+  height: calc(var(--stable-vh, 1svh) * 100);
+  min-height: 100svh;
+  min-height: calc(var(--stable-vh, 1svh) * 100);
   overflow: hidden;
 }
 
@@ -2127,11 +2153,13 @@ body[data-view="arena"] .main-shell {
   max-width: 100%;
   padding: 0;
   margin: 0;
-  height: 100dvh;
+  height: 100svh;
+  height: calc(var(--stable-vh, 1svh) * 100);
 }
 
 body[data-view="arena"] .arena-view {
-  height: 100dvh;
+  height: 100svh;
+  height: calc(var(--stable-vh, 1svh) * 100);
   width: 100%;
   justify-content: stretch;
   align-items: stretch;
@@ -2241,7 +2269,8 @@ body[data-view="arena"] .custom-arena-caption {
 body[data-view="arena"] .arena-stage-wrap {
   max-width: none !important;
   width: 100%;
-  height: 100dvh;
+  height: 100svh;
+  height: calc(var(--stable-vh, 1svh) * 100);
   flex: 1;
 }
 
@@ -2544,7 +2573,7 @@ body[data-view="arena"] .verdict-banner {
     gap: 10px;
   }
   .ymn-card {
-    height: clamp(148px, 21.5dvh, 195px);
+    height: clamp(148px, calc(var(--stable-vh, 1svh) * 21.5), 195px);
     border-radius: var(--radius-md);
   }
   .ymn-card-body {
@@ -2791,12 +2820,14 @@ body[data-view="arena"] .verdict-banner {
 
 body[data-view="quad"] {
   overflow: hidden;
-  height: 100dvh;
+  height: 100svh;
+  height: calc(var(--stable-vh, 1svh) * 100);
 }
 body[data-view="quad"] #app,
 body[data-view="quad"] .main-shell,
 body[data-view="quad"] .quad-view {
-  height: 100dvh;
+  height: 100svh;
+  height: calc(var(--stable-vh, 1svh) * 100);
   max-width: 100%;
   padding: 0;
   margin: 0;
@@ -2855,7 +2886,8 @@ body[data-view="quad"] .quad-view .arena-turn-pill {
 
 .quad-grid {
   width: 100%;
-  height: 100dvh;
+  height: 100svh;
+  height: calc(var(--stable-vh, 1svh) * 100);
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   grid-template-rows: repeat(2, 1fr);
@@ -2921,17 +2953,21 @@ body[data-view="quad"] .quad-view .arena-turn-pill {
 
 body[data-view="blind"] {
   overflow: hidden;
-  height: 100dvh;
+  height: 100svh;
+  height: calc(var(--stable-vh, 1svh) * 100);
 }
 body[data-view="blind"] #app {
-  height: 100dvh;
+  height: 100svh;
+  height: calc(var(--stable-vh, 1svh) * 100);
   overflow: hidden;
 }
 body[data-view="blind"] .main-shell {
   max-width: 100%;
   padding: 0;
   margin: 0;
-  height: calc(100dvh - 55px);
+  flex: 1 1 0%;
+  min-height: 0;
+  height: auto;
   overflow: hidden;
 }
 
@@ -3369,7 +3405,7 @@ body[data-view="blind"] .main-shell {
    ========================================================================== */
 
 .theme-popover {
-  max-height: calc(100dvh - 108px);
+  max-height: calc(var(--stable-vh, 1svh) * 100 - 108px);
   overflow-y: auto;
 }
 
@@ -3401,6 +3437,7 @@ body[data-view="quad"] .topbar {
   left: 12px;
   right: 12px;
   width: auto;
+  padding-top: 0;
   z-index: 32;
   border-radius: 20px;
   background: rgba(var(--bg-rgb), 0.88);
@@ -3526,7 +3563,8 @@ body[data-view="arena"] .arena-mini-actions .icon-btn {
 /* 4. Floating 24px Rounded Tactile Deck Cards (Zero VS Obstruction) */
 body[data-view="arena"] .arena-stage-wrap {
   padding: calc(48px + env(safe-area-inset-top)) 12px calc(76px + env(safe-area-inset-bottom));
-  height: 100dvh;
+  height: 100svh;
+  height: calc(var(--stable-vh, 1svh) * 100);
   max-width: 1080px !important;
   margin: 0 auto;
 }
@@ -3755,7 +3793,7 @@ body[data-view="quad"] .toast-container {
 
 .tier-focus-card {
   position: relative;
-  height: clamp(290px, 44dvh, 420px);
+  height: clamp(290px, calc(var(--stable-vh, 1svh) * 44), 420px);
   border-radius: 22px;
   overflow: hidden;
   border: 1px solid var(--border-strong);
@@ -4028,6 +4066,164 @@ body[data-view="quad"] .toast-container {
   color: var(--text);
 }
 
+/* ==========================================================================
+   MOBILE KEYBOARD STABILITY & PHONE RESPONSIVENESS ENHANCEMENTS
+   ========================================================================== */
 
+/* Prevent iOS Safari focus-zoom on form controls */
+@media (max-width: 768px), (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}
 
+.creator-meta-grid {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 10px;
+}
 
+.slot-extra-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  padding-left: 26px;
+}
+
+.share-link-box .input-field {
+  min-width: 0;
+  flex: 1;
+}
+
+.share-link-box .btn {
+  flex-shrink: 0;
+}
+
+.segmented {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.segmented::-webkit-scrollbar {
+  display: none;
+}
+
+.player-names-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.theme-list.settings-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.compare-bar-line > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 639px) {
+  /* Center compact link modal so mobile keyboard does not hide the paste input */
+  #modal-shared.modal-backdrop {
+    align-items: center;
+    padding: max(16px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom));
+  }
+
+  #modal-shared .modal-panel {
+    border-radius: 24px;
+  }
+
+  .search-wrap {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .champion-bar {
+    flex-wrap: wrap;
+  }
+
+  .modal-head .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .icon-btn {
+    width: 38px;
+    height: 38px;
+  }
+
+  body[data-view="arena"] .topbar-actions .icon-btn,
+  body[data-view="quad"] .topbar-actions .icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  body[data-view="arena"] .arena-mini-actions .icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .ymn-pill {
+    padding: 9px 6px;
+    font-size: 12px;
+    min-height: 36px;
+  }
+
+  .seg-btn {
+    padding: 7px 11px;
+  }
+}
+
+@media (max-width: 520px) {
+  .creator-meta-grid,
+  .slot-extra-grid {
+    grid-template-columns: 1fr;
+    padding-left: 0;
+  }
+}
+
+@media (max-width: 430px) {
+  .modal-head {
+    padding: 15px 16px;
+  }
+
+  .modal-body {
+    padding: 16px;
+    gap: 18px;
+  }
+
+  .modal-foot {
+    padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+    flex-wrap: wrap;
+  }
+
+  .standings-header {
+    padding: 16px;
+  }
+
+  .player-names-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .layout-opts-grid {
+    gap: 6px;
+  }
+
+  .layout-opt {
+    padding: 10px 6px;
+  }
+}
+
+@media (max-width: 355px) {
+  body[data-view="arena"] .topbar-actions .icon-btn,
+  body[data-view="quad"] .topbar-actions .icon-btn,
+  body[data-view="arena"] .arena-mini-actions .icon-btn {
+    width: 32px;
+    height: 32px;
+  }
+}

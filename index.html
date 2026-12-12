@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=overlays-content" />
   <title>PickOff — Minimalist Choice &amp; Personality Game</title>
   <meta name="description" content="Make instinctual choices across Movies, Anime, Actors, TV Series, Food, and more. Play Multi Choice (10–50), 40-Round Personality, Picky Chooser (Solo, Pass & Play, or Link), Majority Wins (3P), and Yeah · Meh · Nah." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -295,7 +295,7 @@
           </div>
 
           <!-- Unanimous vs Split Highlights -->
-          <div id="mp-pers-consensus-wrap" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px;"></div>
+          <div id="mp-pers-consensus-wrap" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap:10px;"></div>
 
           <div class="divider-line"></div>
           <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
@@ -364,7 +364,7 @@
             </div>
             <div class="hero-emoji-box">✨</div>
           </div>
-          <div id="ymn-res-columns" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:12px;"></div>
+          <div id="ymn-res-columns" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap:12px;"></div>
         </div>
 
         <div class="action-bar">
@@ -404,7 +404,7 @@
                 <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
               </svg>
               <input id="standings-search" type="text" class="input-field" placeholder="Search choices..." />
-              <button id="btn-standings-clear" type="button" class="hidden" style="position:absolute; right:10px; top:50%; transform:translateY(-50%); color:var(--text-muted); font-size:12px;" aria-label="Clear search">✕</button>
+              <button id="btn-standings-clear" type="button" class="hidden" style="position:absolute; right:4px; top:50%; transform:translateY(-50%); width:32px; height:32px; display:inline-flex; align-items:center; justify-content:center; color:var(--text-muted); font-size:13px;" aria-label="Clear search">✕</button>
             </div>
 
             <div class="segmented">
@@ -430,7 +430,7 @@
            VIEW 8: CREATE CUSTOM DECK
            ================================================================ -->
       <section id="view-creator" class="section-shell hidden">
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
           <div>
             <div class="kicker kicker-accent">Custom Deck</div>
             <h2 class="serif" style="margin:2px 0 0; font-size:32px;">Create Your Own 10</h2>
@@ -458,7 +458,7 @@
 
         <div id="creator-form-wrap" style="display:flex; flex-direction:column; gap:14px;">
           <div class="surface" style="padding:18px; display:flex; flex-direction:column; gap:12px;">
-            <div style="display:grid; grid-template-columns:2fr 1fr; gap:10px;">
+            <div class="creator-meta-grid">
               <div>
                 <label for="creator-title" class="kicker" style="display:block; margin-bottom:6px;">Deck Title</label>
                 <input id="creator-title" type="text" maxlength="60" class="input-field" placeholder="e.g., Top 10 Sci-Fi Films" />
@@ -482,7 +482,7 @@
               <input id="creator-subtitle" type="text" maxlength="90" class="input-field" placeholder="Settle the debate once and for all" />
             </div>
 
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
               <button id="btn-toggle-paste" type="button" class="btn btn-secondary btn-sm">Quick Paste 10 Lines</button>
               <button id="btn-clear-form" type="button" class="nav-ghost" style="font-size:12px;">Clear Form</button>
             </div>
@@ -719,7 +719,7 @@
           </div>
         </div>
 
-        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;">
           <button id="btn-settings-shared" type="button" class="btn btn-secondary btn-sm">Open Shared Link / Decks</button>
           <button id="btn-reset-all-local" type="button" class="btn btn-danger btn-sm">Reset All Data</button>
         </div>
@@ -758,7 +758,7 @@
   <div id="emoji-popover" class="emoji-popover hidden">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
       <span class="kicker">Pick Icon</span>
-      <button id="btn-close-emoji" type="button" style="color:var(--text-muted); font-size:12px;">✕</button>
+      <button id="btn-close-emoji" type="button" style="width:32px; height:32px; display:inline-flex; align-items:center; justify-content:center; color:var(--text-muted); font-size:13px;" aria-label="Close icon picker">✕</button>
     </div>
     <div id="emoji-grid" class="emoji-grid"></div>
   </div>

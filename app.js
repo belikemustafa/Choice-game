@@ -2208,7 +2208,9 @@
     document.getElementById('btn-nav-standings').classList.toggle('active', name === 'standings');
     document.getElementById('btn-nav-create').classList.toggle('active', name === 'creator');
     updateTopbarContext();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: ['arena', 'quad', 'blind'].includes(name) ? 'auto' : 'smooth' });
+    }
   }
 
   function updateTopbarContext() {
@@ -3580,7 +3582,11 @@
         e.stopPropagation();
         onCancel();
         openSettingsModal();
-        setTimeout(() => document.querySelector('#settings-player-names input')?.focus(), 80);
+        setTimeout(() => {
+          const inp = document.querySelector('#settings-player-names input');
+          if (!inp) return;
+          try { inp.focus({ preventScroll: true }); } catch (_) { inp.focus(); }
+        }, 80);
       });
     });
   }
@@ -5961,11 +5967,11 @@
             <div class="slot-main">
               <span class="tabular" style="width:18px; font-size:11.5px; color:var(--text-subtle); text-align:center;">${idx + 1}</span>
               <button type="button" data-emoji-slot="${idx}" style="width:36px; height:36px; border-radius:10px; border:1px solid var(--border); background:linear-gradient(135deg, ${c1}, ${c2}); font-size:17px; flex-shrink:0;">${esc(slot.emoji)}</button>
-              <input type="text" maxlength="52" data-name-slot="${idx}" value="${esc(slot.name)}" placeholder="Choice ${idx + 1}..." class="input-field" style="flex:1;" />
-              <button type="button" data-extra-slot="${idx}" class="btn btn-secondary btn-sm" style="padding:6px 10px;">+</button>
+              <input type="text" maxlength="52" data-name-slot="${idx}" value="${esc(slot.name)}" placeholder="Choice ${idx + 1}..." class="input-field" style="flex:1; min-width:0;" />
+              <button type="button" data-extra-slot="${idx}" class="btn btn-secondary btn-sm" style="padding:6px 10px; flex-shrink:0;">+</button>
             </div>
             ${slot.showExtra ? `
-              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; padding-left:26px;">
+              <div class="slot-extra-grid">
                 <input type="text" maxlength="32" data-tag-slot="${idx}" value="${esc(slot.tag)}" placeholder="Year / note" class="input-field" style="font-size:12px;" />
                 <input type="url" data-img-slot="${idx}" value="${esc(slot.img)}" placeholder="Image URL" class="input-field" style="font-size:12px;" />
               </div>` : ''}
@@ -5986,8 +5992,9 @@
       state.activeEmojiSlotIdx = Number(b.dataset.emojiSlot);
       const pop = document.getElementById('emoji-popover');
       const rect = b.getBoundingClientRect();
-      pop.style.top = `${Math.min(window.innerHeight - 230, Math.max(12, rect.bottom + 8))}px`;
-      pop.style.left = `${Math.min(window.innerWidth - 280, Math.max(12, rect.left))}px`;
+      const popW = Math.min(268, window.innerWidth - 24);
+      pop.style.top = `${Math.max(12, Math.min(window.innerHeight - 230, rect.bottom + 8))}px`;
+      pop.style.left = `${Math.max(12, Math.min(window.innerWidth - popW - 12, rect.left))}px`;
       pop.classList.remove('hidden');
     }));
   }
@@ -6424,7 +6431,115 @@
     });
   }
 
+  function initMobileKeyboardStability() {
+    const root = document.documentElement;
+    const isEditable = (el) => {
+      if (!el || el.nodeType !== 1) return false;
+      if (el.isContentEditable) return true;
+      const tag = el.tagName;
+      if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+      if (tag === 'INPUT') {
+        const t = (el.type || 'text').toLowerCase();
+        return !['checkbox', 'radio', 'range', 'button', 'submit', 'reset', 'file', 'color'].includes(t);
+      }
+      return false;
+    };
+    const isTouchViewport = () =>
+      window.innerWidth <= 768 || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const isLockedViewportState = () => {
+      const view = document.body?.dataset?.view || '';
+      if (view === 'arena' || view === 'quad' || view === 'blind') return true;
+      return Boolean(document.querySelector('.modal-backdrop:not(.hidden)'));
+    };
+
+    let lastWidth = window.innerWidth;
+    const syncStableVh = (force = false) => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      if (!h) return;
+      if (!force && w === lastWidth) {
+        if (isEditable(document.activeElement) || isTouchViewport()) return;
+      }
+      lastWidth = w;
+      root.style.setProperty('--stable-vh', `${h * 0.01}px`);
+    };
+    syncStableVh(true);
+
+    window.addEventListener('resize', () => syncStableVh(false), { passive: true });
+    window.addEventListener('orientationchange', () => {
+      setTimeout(() => syncStableVh(true), 120);
+    }, { passive: true });
+
+    let editingActive = false;
+    let savedScrollY = 0;
+    let userScrolledWhileEditing = false;
+    let focusOutTimer = null;
+
+    const markUserScroll = () => {
+      if (editingActive && !isLockedViewportState()) {
+        userScrolledWhileEditing = true;
+      }
+    };
+    window.addEventListener('touchmove', markUserScroll, { passive: true });
+    window.addEventListener('wheel', markUserScroll, { passive: true });
+
+    const pinLockedScroll = () => {
+      if (isLockedViewportState() && (window.scrollY !== 0 || window.scrollX !== 0)) {
+        window.scrollTo(0, 0);
+      }
+    };
+
+    document.addEventListener('focusin', (e) => {
+      if (!isEditable(e.target)) return;
+      if (focusOutTimer) {
+        clearTimeout(focusOutTimer);
+        focusOutTimer = null;
+      }
+      if (!editingActive) {
+        savedScrollY = window.scrollY || window.pageYOffset || 0;
+        userScrolledWhileEditing = false;
+      }
+      editingActive = true;
+      if (isLockedViewportState()) {
+        requestAnimationFrame(pinLockedScroll);
+        setTimeout(pinLockedScroll, 60);
+        setTimeout(pinLockedScroll, 220);
+      }
+    });
+
+    document.addEventListener('focusout', (e) => {
+      if (!isEditable(e.target)) return;
+      if (focusOutTimer) clearTimeout(focusOutTimer);
+      focusOutTimer = setTimeout(() => {
+        focusOutTimer = null;
+        if (isEditable(document.activeElement)) return;
+        editingActive = false;
+        if (isLockedViewportState()) {
+          window.scrollTo(0, 0);
+          setTimeout(pinLockedScroll, 180);
+          return;
+        }
+        const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+        if (!userScrolledWhileEditing) {
+          const targetY = Math.max(0, Math.min(savedScrollY, maxScroll));
+          if (Math.abs((window.scrollY || 0) - targetY) > 4) {
+            window.scrollTo(0, targetY);
+          }
+        } else if ((window.scrollY || 0) > maxScroll) {
+          window.scrollTo(0, maxScroll);
+        }
+      }, 140);
+    });
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('scroll', () => {
+        if (editingActive && isLockedViewportState()) pinLockedScroll();
+      }, { passive: true });
+    }
+  }
+
   async function boot() {
+    initMobileKeyboardStability();
     loadLocalState();
     applyTheme(state.theme, false);
     setupEventListeners();
