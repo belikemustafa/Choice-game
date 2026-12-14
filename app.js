@@ -579,9 +579,37 @@
   // =========================================================================
   // 3. HD ARTWORK ENGINE (TMDB w780/h632 + POKEAPI + WIKI HD + COMMONS + OBSERVER)
   // =========================================================================
-  const TMDB_API_KEY = '1114624ba1ff059194414aa9b0dcf9dd';
+  const TMDB_PROXY_BASE = '/api/tmdb';
   const TMDB_POSTER_HD = 'https://image.tmdb.org/t/p/w780';
   const TMDB_PROFILE_HD = 'https://image.tmdb.org/t/p/h632';
+
+  // Capture-phase artwork image handlers (no inline load/error attributes)
+  document.addEventListener(
+    'load',
+    (e) => {
+      const img = e.target;
+      if (!img || img.tagName !== 'IMG' || !img.hasAttribute('data-art-img')) return;
+      img.classList.add('loaded');
+      if (img.parentElement) img.parentElement.classList.add('has-img');
+    },
+    true
+  );
+
+  document.addEventListener(
+    'error',
+    (e) => {
+      const img = e.target;
+      if (!img || img.tagName !== 'IMG' || !img.hasAttribute('data-art-img')) return;
+      if (img.dataset.fb && img.src !== img.dataset.fb) {
+        const fb = img.dataset.fb;
+        img.dataset.fb = '';
+        img.src = fb;
+      } else {
+        img.remove();
+      }
+    },
+    true
+  );
   const mediaCache = new Map();
   const mediaPending = new Map();
   const choiceRegistry = new Map();
@@ -828,7 +856,7 @@
               ? 'movie'
               : 'tv';
         const ep = ctx.tmdbRef.type || defaultEp;
-        const res = await fetch(`https://api.themoviedb.org/3/${ep}/${ctx.tmdbRef.id}?api_key=${TMDB_API_KEY}`);
+        const res = await fetch(`${TMDB_PROXY_BASE}/${encodeURIComponent(ep)}/${encodeURIComponent(ctx.tmdbRef.id)}`);
         const d = res.ok ? await res.json() : null;
         if (ep === 'person' && d?.profile_path) {
           return {
@@ -852,7 +880,7 @@
 
       // 2. Person search with regional Indian cinema & exact-name scoring
       if (choice.mediaType === 'tmdb-person') {
-        const res = await fetch(`https://api.themoviedb.org/3/search/person?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}`);
+        const res = await fetch(`${TMDB_PROXY_BASE}/search/person?query=${encodeURIComponent(cleanQuery)}`);
         const data = res.ok ? await res.json() : null;
         const results = Array.isArray(data?.results) ? data.results : [];
         let best = null;
@@ -906,14 +934,14 @@
       };
 
       // Pass A: Query with year (fast path)
-      const res1 = await fetch(`https://api.themoviedb.org/3/search/${endpoint}?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}${yearParam}`);
+      const res1 = await fetch(`${TMDB_PROXY_BASE}/search/${endpoint}?query=${encodeURIComponent(cleanQuery)}${yearParam}`);
       const data1 = res1.ok ? await res1.json() : null;
       collect(data1?.results);
       let hit = pickBest(pool, isMovie);
 
       // Pass B: If year-scoped query missed the right-language movie (e.g. off-by-1 release year or English collision), query without year
       if (!hit && yearParam) {
-        const res2 = await fetch(`https://api.themoviedb.org/3/search/${endpoint}?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}`);
+        const res2 = await fetch(`${TMDB_PROXY_BASE}/search/${endpoint}?query=${encodeURIComponent(cleanQuery)}`);
         const data2 = res2.ok ? await res2.json() : null;
         collect(data2?.results);
         hit = pickBest(pool, isMovie);
@@ -921,7 +949,7 @@
 
       // Pass C: For anime film series not on TV (e.g. Kara no Kyoukai), check TMDB movie search with anime guard
       if (!hit && ctx.isAnime) {
-        const res3 = await fetch(`https://api.themoviedb.org/3/search/movie?api_key=${TMDB_API_KEY}&query=${encodeURIComponent(cleanQuery)}`);
+        const res3 = await fetch(`${TMDB_PROXY_BASE}/search/movie?query=${encodeURIComponent(cleanQuery)}`);
         const data3 = res3.ok ? await res3.json() : null;
         hit = pickBest(data3?.results || [], true);
       }
@@ -2157,7 +2185,7 @@
     if (!knownUrl) return '';
     const fbAttr = cached?.fallbackUrl ? ` data-fb="${esc(cached.fallbackUrl)}"` : '';
     const lazyAttr = lazy ? ' decoding="async" loading="lazy"' : '';
-    return `<img src="${esc(knownUrl)}"${fbAttr} alt="${esc(altText)}"${lazyAttr} class="${isPoke ? 'pokemon-fit' : ''}" onload="this.classList.add('loaded');this.parentElement.classList.add('has-img')" onerror="if(this.dataset.fb&&this.src!==this.dataset.fb){this.src=this.dataset.fb;this.dataset.fb='';}else{this.remove();}" />`;
+    return `<img src="${esc(knownUrl)}"${fbAttr} alt="${esc(altText)}"${lazyAttr} data-art-img="1" class="${isPoke ? 'pokemon-fit' : ''}" />`;
   }
 
   function buildThumbHtml(choice, size = 'thumb-md') {
