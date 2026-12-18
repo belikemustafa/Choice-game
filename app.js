@@ -1212,9 +1212,45 @@
   // 5. PERSISTENCE & LIVE STANDINGS STORAGE (WITH RESET SUPPORT)
   // =========================================================================
   const LOCAL_STORAGE_KEY = 'pickoff_v5_minimal';
-  const categoryScoresCache = {};
-  const customDecksCache = {};
+  const categoryScoresCache = Object.create(null);
+  const customDecksCache = Object.create(null);
   let userRoundHistory = [];
+
+  const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+  const VALID_CUSTOM_DECK_ID_RE = /^d_[a-zA-Z0-9_-]{4,48}$/;
+
+  function generateCustomDeckId() {
+    const rand = crypto.getRandomValues(new Uint32Array(1))[0].toString(36);
+    return `d_${Date.now().toString(36)}_${rand}`;
+  }
+
+  function safeMergePlain(target, src) {
+    if (!src || typeof src !== 'object' || Array.isArray(src)) return;
+    for (const key of Object.keys(src)) {
+      if (FORBIDDEN_KEYS.has(key)) continue;
+      target[key] = src[key];
+    }
+  }
+
+  function sanitizeText(v, max) {
+    return String(v ?? '')
+      .normalize('NFKC')
+      .replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\u061c]/g, '')
+      .trim()
+      .slice(0, max);
+  }
+
+  function sanitizeHttpsImageUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s || s.length > 512) return null;
+    try {
+      const u = new URL(s);
+      if (u.protocol !== 'https:') return null;
+      return u.href;
+    } catch (_) {
+      return null;
+    }
+  }
 
   const state = {
     view: 'arena', // 'arena' | 'ymn' | 'picky-link' | 'results' | 'personality' | 'ymn-results' | 'standings' | 'creator'
@@ -1439,8 +1475,8 @@
       const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw);
-      if (parsed.scores) Object.assign(categoryScoresCache, parsed.scores);
-      if (parsed.customDecks) Object.assign(customDecksCache, parsed.customDecks);
+      if (parsed.scores) safeMergePlain(categoryScoresCache, parsed.scores);
+      if (parsed.customDecks) safeMergePlain(customDecksCache, parsed.customDecks);
       if (Array.isArray(parsed.history)) userRoundHistory = parsed.history;
       if (parsed.settings) {
         if (typeof parsed.settings.soundEnabled === 'boolean') soundEnabled = parsed.settings.soundEnabled;
@@ -1480,7 +1516,10 @@
 
   function ensureScoreDoc(deck) {
     const store = deck.isCustom ? customDecksCache : categoryScoresCache;
-    if (!store[deck.id]) {
+    if (FORBIDDEN_KEYS.has(deck.id)) {
+      return { totalPlays: 0, totalDuels: 0, items: Object.create(null), clearedSeeds: true };
+    }
+    if (!Object.hasOwn(store, deck.id)) {
       store[deck.id] = deck.isCustom
         ? { ...deck, totalPlays: 0, totalDuels: 0, items: {}, clearedSeeds: true }
         : { totalPlays: 0, totalDuels: 0, items: {}, clearedSeeds: false };
@@ -1611,7 +1650,8 @@
 
   function getDeckTotalVotes(deck) {
     if (!deck) return 0;
-    const store = deck.isCustom ? customDecksCache[deck.id] : categoryScoresCache[deck.id];
+    const map = deck.isCustom ? customDecksCache : categoryScoresCache;
+    const store = Object.hasOwn(map, deck.id) ? map[deck.id] : null;
     const liveDuels = store?.totalDuels || 0;
     const livePlays = store?.totalPlays || 0;
     const seed = (deck.isCustom || store?.clearedSeeds) ? 0 : (deck.seedTotalPlays || 8000);
@@ -1626,7 +1666,8 @@
   }
 
   function getItemLiveStats(deck, choice) {
-    const store = deck?.isCustom ? customDecksCache[deck.id] : categoryScoresCache[deck?.id];
+    const map = deck?.isCustom ? customDecksCache : categoryScoresCache;
+    const store = (deck && Object.hasOwn(map, deck.id)) ? map[deck.id] : null;
     const entry = store?.items?.[choice.id] || { w: 0, d: 0, c: 0, p: 0 };
     const zeroBase = Boolean(deck?.isCustom || store?.clearedSeeds);
 
@@ -2042,13 +2083,26 @@
     try {
       const obj = JSON.parse(decodeB64Url(match[1]));
       if (!obj || !obj.c || !Array.isArray(obj.p) || !Array.isArray(obj.d)) return null;
+      const validPairs = obj.p
+        .filter((pair) => Array.isArray(pair) && pair.length === 2 && Number.isInteger(pair[0]) && Number.isInteger(pair[1]) && pair[0] >= 0 && pair[1] >= 0)
+        .slice(0, 40);
+      if (!validPairs.length) return null;
+      const validPlayers = obj.d
+        .filter((arr) => Array.isArray(arr))
+        .slice(0, 4)
+        .map((arr) => ({
+          name: sanitizeText(arr[0], 16) || 'Player',
+          picks: String(arr[1] || '').slice(0, 40),
+        }));
+      const rawCount = Number(obj.n);
+      const count = Number.isFinite(rawCount) && rawCount > 0 ? Math.min(40, Math.trunc(rawCount)) : validPairs.length;
       return {
-        catId: String(obj.c),
-        sub: String(obj.s || 'all'),
-        count: Number(obj.n) || obj.p.length,
+        catId: sanitizeText(obj.c, 48),
+        sub: sanitizeText(obj.s || 'all', 48) || 'all',
+        count,
         totalPlayers: Math.max(2, Math.min(4, Number(obj.tp) || 2)),
-        pairIndices: obj.p,
-        completedPlayers: obj.d.map((arr) => ({ name: String(arr[0] || 'Player'), picks: String(arr[1] || '') })),
+        pairIndices: validPairs,
+        completedPlayers: validPlayers,
       };
     } catch (_) {
       return null;
@@ -2080,32 +2134,45 @@
       if (hashMatch) {
         const parsed = JSON.parse(decodeB64Url(hashMatch[1]));
         if (parsed && parsed.t && Array.isArray(parsed.ch) && parsed.ch.length === 10) {
+          const rawId = typeof parsed.id === 'string' ? parsed.id.trim() : '';
+          const safeId = (VALID_CUSTOM_DECK_ID_RE.test(rawId) && !FORBIDDEN_KEYS.has(rawId))
+            ? rawId
+            : generateCustomDeckId();
+          const cleanTitle = sanitizeText(parsed.t, 60);
+          if (!cleanTitle) return null;
+          const cleanCategory = sanitizeText(parsed.c, 32) || 'Custom';
+          const cleanSubtitle = sanitizeText(parsed.s, 90);
           return {
-            id: parsed.id || `d_${Date.now().toString(36)}`,
-            title: String(parsed.t),
-            categoryLabel: String(parsed.c || 'Custom'),
-            subtitle: String(parsed.s || ''),
+            id: safeId,
+            title: cleanTitle,
+            categoryLabel: cleanCategory,
+            subtitle: cleanSubtitle,
             isCustom: true,
             createdAt: Date.now(),
             totalPlays: 0,
             totalDuels: 0,
             items: {},
-            choices: parsed.ch.map((arr, idx) => ({
-              id: `c${idx + 1}`,
-              name: String(arr[0] || `Choice ${idx + 1}`),
-              tag: String(arr[1] || ''),
-              emoji: String(arr[2] || '✨'),
-              paletteIdx: Number(arr[3]) || (idx % PALETTES.length),
-              gradient: PALETTES[(Number(arr[3]) || idx) % PALETTES.length],
-              img: arr[4] ? String(arr[4]) : null,
-              wikiSlug: '',
-              mediaType:
-                parsed.c === 'Movies' ? 'tmdb-movie' :
-                parsed.c === 'Actors' ? 'tmdb-person' :
-                (parsed.c === 'TV Series' || parsed.c === 'Anime') ? 'tmdb-tv' :
-                parsed.c === 'Pokemon' ? 'pokemon' : 'wiki',
-              seedVotes: 0,
-            })),
+            choices: parsed.ch.map((entry, idx) => {
+              const arr = Array.isArray(entry) ? entry : [];
+              const rawPal = Number(arr[3]);
+              const palIdx = Math.abs(Math.trunc((Number.isFinite(rawPal) && arr[3] !== '' && arr[3] != null) ? rawPal : idx)) % PALETTES.length;
+              return {
+                id: `c${idx + 1}`,
+                name: sanitizeText(arr[0], 52) || `Choice ${idx + 1}`,
+                tag: sanitizeText(arr[1], 32),
+                emoji: sanitizeText(arr[2], 8) || '✨',
+                paletteIdx: palIdx,
+                gradient: PALETTES[palIdx],
+                img: sanitizeHttpsImageUrl(arr[4]),
+                wikiSlug: '',
+                mediaType:
+                  cleanCategory === 'Movies' ? 'tmdb-movie' :
+                  cleanCategory === 'Actors' ? 'tmdb-person' :
+                  (cleanCategory === 'TV Series' || cleanCategory === 'Anime') ? 'tmdb-tv' :
+                  cleanCategory === 'Pokemon' ? 'pokemon' : 'wiki',
+                seedVotes: 0,
+              };
+            }),
           };
         }
       }
@@ -5948,7 +6015,8 @@
         .join('');
       listEl.querySelectorAll('[data-play-deck]').forEach((b) =>
         b.addEventListener('click', () => {
-          const target = customDecksCache[b.dataset.playDeck];
+          const deckId = b.dataset.playDeck;
+          const target = Object.hasOwn(customDecksCache, deckId) ? customDecksCache[deckId] : null;
           if (!target) return;
           document.getElementById('modal-shared').classList.add('hidden');
           state.gameMode = 'multi';
@@ -5957,7 +6025,8 @@
       );
       listEl.querySelectorAll('[data-copy-deck]').forEach((b) =>
         b.addEventListener('click', () => {
-          const target = customDecksCache[b.dataset.copyDeck];
+          const deckId = b.dataset.copyDeck;
+          const target = Object.hasOwn(customDecksCache, deckId) ? customDecksCache[deckId] : null;
           if (target) copyToClipboard(buildShareUrl({ ...target, isCustom: true }), 'Deck link copied!');
         })
       );
@@ -6028,15 +6097,15 @@
   }
 
   function handleSaveCustomDeck() {
-    const title = document.getElementById('creator-title').value.trim();
-    const categoryLabel = document.getElementById('creator-category').value || 'Custom';
-    const subtitle = document.getElementById('creator-subtitle').value.trim();
+    const title = sanitizeText(document.getElementById('creator-title').value, 60);
+    const categoryLabel = sanitizeText(document.getElementById('creator-category').value, 32) || 'Custom';
+    const subtitle = sanitizeText(document.getElementById('creator-subtitle').value, 90);
     if (!title) { showToast('Enter a deck title first', 'warn'); return; }
-    const emptyIdx = state.creatorSlots.findIndex((s) => !s.name.trim());
+    const emptyIdx = state.creatorSlots.findIndex((s) => !sanitizeText(s.name, 52));
     if (emptyIdx !== -1) { showToast(`Fill in Choice #${emptyIdx + 1}`, 'warn'); return; }
 
     const deck = {
-      id: `d_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+      id: generateCustomDeckId(),
       title,
       categoryLabel,
       subtitle,
@@ -6048,12 +6117,12 @@
       clearedSeeds: true,
       choices: state.creatorSlots.map((s, idx) => ({
         id: `c${idx + 1}`,
-        name: s.name.trim(),
-        tag: (s.tag || '').trim(),
-        emoji: s.emoji || '✨',
+        name: sanitizeText(s.name, 52),
+        tag: sanitizeText(s.tag, 32),
+        emoji: sanitizeText(s.emoji, 8) || '✨',
         paletteIdx: s.paletteIdx % PALETTES.length,
         gradient: PALETTES[s.paletteIdx % PALETTES.length],
-        img: s.img ? s.img.trim() : null,
+        img: sanitizeHttpsImageUrl(s.img),
         wikiSlug: '',
         mediaType:
           categoryLabel === 'Movies' ? 'tmdb-movie' :

@@ -18,13 +18,15 @@ const ALLOWED_QUERY_KEYS = new Set([
 ]);
 
 function jsonResponse(body, status = 200, extraHeaders = {}) {
+  const defaultCache = status >= 200 && status < 300 ? 'public, max-age=3600' : 'no-store';
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': defaultCache,
       'X-Content-Type-Options': 'nosniff',
       'Cross-Origin-Resource-Policy': 'same-origin',
-      'Vary': 'Sec-Fetch-Site',
+      'Vary': 'Origin, Sec-Fetch-Site',
       ...extraHeaders,
     },
   });
@@ -35,6 +37,17 @@ export async function onRequest(context) {
 
   if (request.method !== 'GET') {
     return jsonResponse({ error: 'Method not allowed' }, 405, { Allow: 'GET' });
+  }
+
+  if (request.url.length > 2048) {
+    return jsonResponse({ error: 'URI too long' }, 414);
+  }
+
+  const incomingUrl = new URL(request.url);
+
+  const origin = request.headers.get('Origin');
+  if (origin && origin !== incomingUrl.origin) {
+    return jsonResponse({ error: 'Forbidden' }, 403);
   }
 
   const fetchSite = request.headers.get('Sec-Fetch-Site');
@@ -60,15 +73,27 @@ export async function onRequest(context) {
     return jsonResponse({ error: 'Endpoint not allowed' }, 400);
   }
 
-  const incomingUrl = new URL(request.url);
   const upstreamParams = new URLSearchParams();
   upstreamParams.set('api_key', apiKey);
   upstreamParams.set('include_adult', 'false');
 
+  let paramCount = 0;
   for (const [key, rawVal] of incomingUrl.searchParams.entries()) {
+    if (++paramCount > 12) {
+      return jsonResponse({ error: 'Too many query parameters' }, 400);
+    }
     if (!ALLOWED_QUERY_KEYS.has(key) || key === 'include_adult') continue;
     const val = String(rawVal || '').slice(0, 140).trim();
     if (!val) continue;
+    if (key === 'year' || key === 'first_air_date_year') {
+      if (!/^\d{4}$/.test(val)) return jsonResponse({ error: 'Invalid year parameter' }, 400);
+    } else if (key === 'page') {
+      if (!/^\d{1,3}$/.test(val)) return jsonResponse({ error: 'Invalid page parameter' }, 400);
+      const pageNum = Number(val);
+      if (pageNum < 1 || pageNum > 500) return jsonResponse({ error: 'Invalid page parameter' }, 400);
+    } else if (key === 'language') {
+      if (!/^[a-z]{2}(?:-[A-Z]{2})?$/.test(val)) return jsonResponse({ error: 'Invalid language parameter' }, 400);
+    }
     upstreamParams.set(key, val);
   }
 
@@ -78,7 +103,11 @@ export async function onRequest(context) {
   try {
     const upstreamRes = await fetch(upstreamUrl, {
       headers: { Accept: 'application/json' },
-      cf: { cacheTtl, cacheEverything: true },
+      signal: AbortSignal.timeout(8000),
+      cf: {
+        cacheEverything: true,
+        cacheTtlByStatus: { '200-299': cacheTtl, '400-599': 0 },
+      },
     });
     const bodyText = await upstreamRes.text();
     return new Response(bodyText, {
@@ -88,7 +117,7 @@ export async function onRequest(context) {
         'Cache-Control': upstreamRes.ok ? `public, max-age=${cacheTtl}` : 'no-store',
         'X-Content-Type-Options': 'nosniff',
         'Cross-Origin-Resource-Policy': 'same-origin',
-        'Vary': 'Sec-Fetch-Site',
+        'Vary': 'Origin, Sec-Fetch-Site',
       },
     });
   } catch (_err) {
